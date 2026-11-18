@@ -50,61 +50,27 @@ v3_read_gicdTyper(void)
 
 /**
   @brief  Retruns GICR_TYPER value
-  @param  none
-  @return gicr typer value
+  @param  typer - GICR_TYPER value
+  @return status
 **/
-uint64_t
-v3_read_gicr_typer(void)
+uint32_t
+v3_read_gicr_typer(uint64_t *typer)
 {
-  return val_mmio_read64(v3_get_pe_gicr_base() + GICR_TYPER);
-}
+  uint64_t cpuRd_base;
 
-
-/**
-  @brief  derives current pe rd base
-  @param  rd base
-  @param  rd base length
-  @return pe rd base
-**/
-static uint64_t
-CurrentCpuRDBase(uint64_t mGicRedistributorBase, uint32_t length)
-{
-  uint64_t     Affinity, CpuAffinity;
-  uint64_t     GicRedistributorGranularity;
-  uint64_t     GicCpuRedistributorBase;
-  uint64_t     Mpidr;
-
-  Mpidr = read_mpidr_el1();
-
-  CpuAffinity = (Mpidr & (PE_AFF0 | PE_AFF1 | PE_AFF2)) | ((Mpidr & PE_AFF3) >> 8);
-
-  GicRedistributorGranularity = GICR_CTLR_FRAME_SIZE + GICR_SGI_PPI_FRAME_SIZE;
-
-  GicCpuRedistributorBase = mGicRedistributorBase;
-
-  /* If information is present in GICC Structure */
-  if (length == 0)
-  {
-      Affinity = (val_mmio_read64(GicCpuRedistributorBase + GICR_TYPER) & GICR_TYPER_AFF) >> 32;
-      if (Affinity == CpuAffinity) {
-        return GicCpuRedistributorBase;
-      }
-      return 0;
+  if (typer == NULL) {
+    val_print(ERROR, "\n       Invalid GICR_TYPER output pointer", 0);
+    return ACS_STATUS_ERR;
   }
 
-  /* If information is present in GICR Structure */
-  while (GicCpuRedistributorBase < (mGicRedistributorBase + length))
-  {
-    Affinity = (val_mmio_read64(GicCpuRedistributorBase + GICR_TYPER) & GICR_TYPER_AFF) >> 32;
-    if (Affinity == CpuAffinity) {
-      return GicCpuRedistributorBase;
-    }
-
-    /* Move to the next GIC Redistributor frame */
-    GicCpuRedistributorBase += GicRedistributorGranularity;
+  cpuRd_base = v3_get_pe_gicr_base();
+  if (cpuRd_base == 0) {
+    val_print(ERROR, "\n       Redistributor not found for current PE", 0);
+    return ACS_STATUS_ERR;
   }
 
-  return 0;
+  *typer = val_mmio_read64(cpuRd_base + GICR_TYPER);
+  return ACS_STATUS_PASS;
 }
 
 /**
@@ -115,13 +81,10 @@ CurrentCpuRDBase(uint64_t mGicRedistributorBase, uint32_t length)
 static void
 WakeUpRD(void)
 {
-  uint32_t                rdbase_len;
-  uint64_t                rd_base;
   uint64_t                cpuRd_base;
   uint32_t                tmp;
 
-  rd_base = val_get_gicr_base(&rdbase_len, 0);
-  cpuRd_base = CurrentCpuRDBase(rd_base, rdbase_len);
+  cpuRd_base = v3_get_pe_gicr_base();
   if (cpuRd_base == 0) {
     return;
   }
@@ -158,12 +121,7 @@ WakeUpRD(void)
 **/
 uint64_t v3_get_pe_gicr_base(void)
 {
-  uint32_t                rdbase_len;
-  uint64_t                rd_base;
-
-  rd_base = val_get_gicr_base(&rdbase_len, 0);
-
-  return CurrentCpuRDBase(rd_base, rdbase_len);
+  return val_gic_get_pe_rdbase(read_mpidr_el1());
 }
 
 /**
@@ -198,8 +156,6 @@ v3_DisableInterruptSource(uint32_t int_id)
 {
   uint32_t                regOffset;
   uint32_t                regShift;
-  uint32_t                rdbase_len;
-  uint64_t                rd_base;
   uint64_t                cpuRd_base;
 
   if (v3_is_extended_spi(int_id) || v3_is_extended_ppi(int_id)) {
@@ -214,8 +170,7 @@ v3_DisableInterruptSource(uint32_t int_id)
   if (IsSpi(int_id)) {
       val_mmio_write(val_get_gicd_base() + GICD_ICENABLER + (4 * regOffset), 1 << regShift);
   } else {
-    rd_base = val_get_gicr_base(&rdbase_len, 0);
-    cpuRd_base = CurrentCpuRDBase(rd_base, rdbase_len);
+    cpuRd_base = v3_get_pe_gicr_base();
     if (cpuRd_base == 0) {
       return;
     }
@@ -234,8 +189,6 @@ v3_EnableInterruptSource(uint32_t int_id)
 {
   uint32_t                regOffset;
   uint32_t                regShift;
-  uint32_t                rdbase_len;
-  uint64_t                rd_base;
   uint64_t                cpuRd_base;
 
   if (v3_is_extended_spi(int_id) || v3_is_extended_ppi(int_id)) {
@@ -249,8 +202,7 @@ v3_EnableInterruptSource(uint32_t int_id)
   if (IsSpi(int_id)) {
       val_mmio_write(val_get_gicd_base() + GICD_ISENABLER + (4 * regOffset), 1 << regShift);
   } else {
-    rd_base = val_get_gicr_base(&rdbase_len, 0);
-    cpuRd_base = CurrentCpuRDBase(rd_base, rdbase_len);
+    cpuRd_base = v3_get_pe_gicr_base();
     if (cpuRd_base == 0) {
       return;
     }
@@ -320,8 +272,6 @@ v3_SetInterruptPriority(uint32_t int_id, uint32_t priority)
 {
   uint32_t                regOffset;
   uint32_t                regShift;
-  uint32_t                rdbase_len;
-  uint64_t                rd_base;
   uint64_t                cpuRd_base;
 
   if (v3_is_extended_spi(int_id) || v3_is_extended_ppi(int_id)) {
@@ -338,8 +288,7 @@ v3_SetInterruptPriority(uint32_t int_id, uint32_t priority)
                     (val_mmio_read(val_get_gicd_base() + GICD_IPRIORITYR + (4 * regOffset)) &
                      ~(0xff << regShift)) | priority << regShift);
   } else {
-    rd_base = val_get_gicr_base(&rdbase_len, 0);
-    cpuRd_base = CurrentCpuRDBase(rd_base, rdbase_len);
+    cpuRd_base = v3_get_pe_gicr_base();
     if (cpuRd_base == 0) {
       return;
     }
@@ -368,7 +317,7 @@ v3_Init(void)
   uint32_t   route_max;
 #endif
 
-  if (val_gic_espi_support() || val_gic_eppi_support())
+  if (val_gic_espi_support() || (val_gic_eppi_support() == 1))
     v3_extended_init();
 
   /* Get the distributor base */
