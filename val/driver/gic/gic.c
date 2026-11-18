@@ -179,16 +179,20 @@ void val_gic_clear_espi_interrupt(uint32_t int_id)
 /**
   @brief  API used to find extended PPI support in system.
   @param  none
-  @return 0 if not supported, 1 supported
+  @return 0 if not supported, 1 if supported, error status if lookup fails
 **/
 uint32_t
 val_gic_eppi_support(void)
 {
   uint32_t gic_version;
+  uint64_t gicr_typer;
 
   gic_version = val_gic_get_info(GIC_INFO_VERSION);
   if (gic_version >= 3) {
-      if ((v3_read_gicr_typer() >> GICD_TYPER_EPPI_NUM_SHIFT) & GICD_TYPER_EPPI_NUM_MASK)
+      if (v3_read_gicr_typer(&gicr_typer) != ACS_STATUS_PASS)
+        return ACS_STATUS_ERR;
+
+      if ((gicr_typer >> GICD_TYPER_EPPI_NUM_SHIFT) & GICD_TYPER_EPPI_NUM_MASK)
         return 1;
       else
          return 0;
@@ -207,10 +211,14 @@ val_gic_max_eppi_val(void)
 {
   uint32_t gic_version;
   uint32_t ppi_range;
+  uint64_t gicr_typer;
 
   gic_version = val_gic_get_info(GIC_INFO_VERSION);
   if (gic_version >= 3) {
-      ppi_range = ((v3_read_gicr_typer() >> GICD_TYPER_EPPI_NUM_SHIFT) & GICD_TYPER_EPPI_NUM_MASK);
+      if (v3_read_gicr_typer(&gicr_typer) != ACS_STATUS_PASS)
+        return 0;
+
+      ppi_range = ((gicr_typer >> GICD_TYPER_EPPI_NUM_SHIFT) & GICD_TYPER_EPPI_NUM_MASK);
       if (ppi_range == 1)
         return 1087;
       else if (ppi_range == 2)
@@ -225,12 +233,17 @@ val_gic_max_eppi_val(void)
 /**
   @brief  API used to check whether int_id is a eppi interrupt
   @param  interrupt
-  @return 1: eppi interrupt
+  @return 1: eppi interrupt, 0: non-eppi interrupt
 **/
 uint32_t
 val_gic_check_eppi_interrupt(uint32_t int_id)
 {
-  if (val_gic_eppi_support() && v3_is_extended_ppi(int_id))
+  uint32_t eppi_support = val_gic_eppi_support();
+
+  if (eppi_support == ACS_STATUS_ERR)
+    return 0;
+
+  if ((eppi_support == 1) && v3_is_extended_ppi(int_id))
     return 1;
   else
     return 0;
@@ -239,14 +252,23 @@ val_gic_check_eppi_interrupt(uint32_t int_id)
 /**
   @brief  API used to check whether int_id is a ppi interrupt
   @param  interrupt
-  @return 1: ppi interrupt
+  @return 1: ppi interrupt, 0: non-ppi interrupt
 **/
 uint32_t
 val_gic_check_ppi(uint32_t int_id)
 {
-  if ((val_gic_eppi_support() && v3_is_extended_ppi(int_id)) || (int_id > 15 && int_id < 32))
+  uint32_t eppi_support;
+
+  if (int_id > 15 && int_id < 32)
     return 1;
-  else
+
+  eppi_support = val_gic_eppi_support();
+  if (eppi_support == ACS_STATUS_ERR)
     return 0;
+
+  if ((eppi_support == 1) && v3_is_extended_ppi(int_id))
+    return 1;
+
+  return 0;
 }
 
