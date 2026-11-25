@@ -68,7 +68,6 @@ payload(void)
   status = val_pe_install_esr(EXCEPT_AARCH64_SYNCHRONOUS_EXCEPTIONS, esr);
   status |= val_pe_install_esr(EXCEPT_AARCH64_SERROR, esr);
   branch_to_test = &&exception_return;
-  branch_stack_pointer = val_pe_save_exception_return_context();
   if (status)
   {
       val_print(ERROR, "\n       Failed in installing the exception handler");
@@ -100,6 +99,8 @@ payload(void)
 
     /* Map mmio space to ARM device memory in MMU page tables */
     for (idx = 0; idx < sizeof(ARM_DEVICE_MEM_ARRAY)/sizeof(ARM_DEVICE_MEM_ARRAY[0]); idx++) {
+
+        branch_stack_pointer = val_pe_save_exception_return_context();
 
         status = val_memory_ioremap((void *)e_data.bar_space.base_addr,
                                               512,

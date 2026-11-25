@@ -125,7 +125,6 @@ payload(void)
   }
 
   branch_to_test = &&exception_return;
-  branch_stack_pointer = val_pe_save_exception_return_context();
 
   /* Since this is a memory space access test.
    * Enable BME & MSE for all the BDFs.
@@ -142,6 +141,8 @@ payload(void)
   tbl_index = 0;
   while (tbl_index < bdf_tbl_ptr->num_entries)
   {
+
+      branch_stack_pointer = val_pe_save_exception_return_context();
       bdf = bdf_tbl_ptr->device[tbl_index++].bdf;
       dp_type = val_pcie_device_port_type(bdf);
 
