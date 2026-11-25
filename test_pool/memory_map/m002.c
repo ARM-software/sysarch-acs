@@ -68,7 +68,6 @@ payload()
   }
 
   branch_to_test = (uint64_t)&&exception_taken_d;
-  branch_stack_pointer = val_pe_save_exception_return_context();
   while (loop_var) {
       timeout = TIMEOUT_SMALL;
       /* Get the address of device memory region */
@@ -81,6 +80,7 @@ payload()
 
       val_print(DEBUG, "\n       Device Mem Address : 0x%llx", addr);
       /* Access must not cause a deadlock */
+      branch_stack_pointer = val_pe_save_exception_return_context();
       original_value = *((volatile addr_t*)addr);
       *((volatile addr_t*)addr) = original_value;
       while (timeout--)
@@ -96,7 +96,6 @@ normal_mem_test:
   loop_var = LOOP_VAR;
   instance = 0;
   branch_to_test = (uint64_t)&&exception_taken_n;
-  branch_stack_pointer = val_pe_save_exception_return_context();
   while (loop_var) {
       timeout = TIMEOUT_SMALL;
       /* Get the address of normal memory region */
@@ -108,6 +107,7 @@ normal_mem_test:
       }
       val_print(DEBUG, "\n       Normal Mem Address : 0x%llx", addr);
       /* Access must not cause a deadlock */
+      branch_stack_pointer = val_pe_save_exception_return_context();
       original_value = *((volatile addr_t*)addr);
       *((volatile addr_t*)addr) = original_value;
       while (timeout--)
