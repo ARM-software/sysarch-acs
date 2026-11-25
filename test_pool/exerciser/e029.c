@@ -78,9 +78,10 @@ payload()
   }
 
   branch_to_test = &&exception_return;
-  branch_stack_pointer = val_pe_save_exception_return_context();
 
   while (instance-- != 0) {
+
+      branch_stack_pointer = val_pe_save_exception_return_context();
 
       /* if init fail moves to next exerciser */
       if (val_exerciser_init(instance))

@@ -124,7 +124,6 @@ payload(void)
   }
 
   branch_to_test = &&exception_return861;
-  branch_stack_pointer = val_pe_save_exception_return_context();
 
   bar_data = 0;
   tbl_index = 0;
@@ -132,6 +131,8 @@ payload(void)
 
   while (tbl_index < bdf_tbl_ptr->num_entries)
   {
+
+      branch_stack_pointer = val_pe_save_exception_return_context();
       val_print(DEBUG, "\n       tbl_index - 0x%x", tbl_index);
       bdf = bdf_tbl_ptr->device[tbl_index++].bdf;
 
