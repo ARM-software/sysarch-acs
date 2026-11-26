@@ -331,6 +331,7 @@ payload(void)
   uint32_t tgt_e_bdf;
   uint32_t tgt_rp_bdf;
   uint32_t instance;
+  uint32_t tgt_instance;
   uint32_t fail_cnt;
   uint32_t cap_base;
   uint32_t reg_value;
@@ -431,17 +432,17 @@ payload(void)
       }
 
       /* Check for Redirected Request Validation Functionality for the same device
-       * wih different function
+       * with different function
        */
-      tbl_index = 0;
+      tgt_instance = 0;
       req_e_seg_num = PCIE_EXTRACT_BDF_SEG(req_e_bdf);
       req_e_bus_num = PCIE_EXTRACT_BDF_BUS(req_e_bdf);
       req_e_dev_num = PCIE_EXTRACT_BDF_DEV(req_e_bdf);
       req_e_func_num = PCIE_EXTRACT_BDF_FUNC(req_e_bdf);
 
-      while (tbl_index < bdf_tbl_ptr->num_entries)
+      while (tgt_instance < val_exerciser_get_info(EXERCISER_NUM_CARDS))
       {
-          tgt_e_bdf = bdf_tbl_ptr->device[tbl_index++].bdf;
+          tgt_e_bdf = val_exerciser_get_bdf(tgt_instance++);
           tgt_e_seg_num = PCIE_EXTRACT_BDF_SEG(tgt_e_bdf);
           tgt_e_bus_num = PCIE_EXTRACT_BDF_BUS(tgt_e_bdf);
           tgt_e_dev_num = PCIE_EXTRACT_BDF_DEV(tgt_e_bdf);
