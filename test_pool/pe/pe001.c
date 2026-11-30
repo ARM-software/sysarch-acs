@@ -38,6 +38,7 @@
 
 #define MASK_AA64MMFR0    0xF
 #define MASK_MIDR         0x00F0FFFF
+#define MASK_PMCR_N       (0x1FULL << 11)
 #define MASK_MPIDR        0xFF3FFFFFFF
 #define MASK_CTR          0xC000
 #define MASK_CCSIDR_LS    0xFFFFFFFFFFFFFFF8
@@ -245,7 +246,8 @@ id_regs_check(void)
   uint32_t i = 0, check = 0;
   pe_reg_info *secondary_buffer;
   uint64_t buffer_ptr, addr;
-
+  uint64_t current_midr = val_pe_reg_read(MIDR_EL1);
+  uint64_t ignore_mask;
   /* Loop CLIDR to check if a cache level is implemented before comparing */
   val_get_test_data(index, &addr, &buffer_ptr);
   secondary_buffer = (pe_reg_info *)buffer_ptr;
@@ -280,8 +282,20 @@ id_regs_check(void)
       secondary_buffer->reg_data[i] = reg_read_data;
       val_data_cache_ops_by_va((addr_t)&secondary_buffer->reg_data[i], CLEAN_AND_INVALIDATE);
 
-      if ((reg_read_data & (~reg_list[i].reg_mask)) != (rd_data_array[i] &
-                                                                    (~reg_list[i].reg_mask)))
+      /* Allow the specified PMU fields to differ between PEs with
+       * different MIDR Part/Variant/Revision values.
+       */
+      ignore_mask = reg_list[i].reg_mask;
+      if (((current_midr ^ rd_data_array[1]) & MASK_MIDR) != 0) {
+          if (reg_list[i].reg_name == PMCEID0_EL0 ||
+              reg_list[i].reg_name == PMCEID1_EL0) {
+              ignore_mask = ~0ULL;
+          } else if (reg_list[i].reg_name == PMCR_EL0) {
+              ignore_mask |= MASK_PMCR_N;
+          }
+      }
+
+      if (((reg_read_data ^ rd_data_array[i]) & ~ignore_mask) != 0)
       {
           secondary_buffer->reg_status[i] = 1;
           val_data_cache_ops_by_va((addr_t)&secondary_buffer->reg_status[i], CLEAN_AND_INVALIDATE);
@@ -310,6 +324,8 @@ payload(uint32_t num_pe)
   uint64_t reg_fail = 0;
   uint64_t cache_fail = 0;
   volatile pe_reg_info *pe_buffer;
+  uint64_t display_mask;
+  uint64_t required_mask;
 
   if (num_pe == 1) {
       val_print(DEBUG, "\n       Skipping as num of PE is 1    ");
@@ -441,22 +457,27 @@ payload(uint32_t num_pe)
                  else
                      val_print(TRACE, "   0x%016llx", pe_buffer->reg_data[reg_index]);
              } else  {
+                 display_mask = reg_list[reg_index].reg_mask;
+                 if (reg_list[reg_index].reg_name == PMCR_EL0 &&
+                     ((rd_data_array[1] ^ pe_buffer->reg_data[1]) & MASK_MIDR) != 0) {
+                     display_mask |= MASK_PMCR_N;
+                 }
                  val_print(ERROR, "\n       PE Index %d, ", i);
                  val_print(ERROR, reg_list[reg_index].reg_desc);
                  if (reg_list[reg_index].dependency == AA32) {
                      val_print(ERROR, "    0x%08llx    FAIL",
                                                         pe_buffer->reg_data[reg_index]);
                      val_print(ERROR, "\n       Masked Primary PE Value  0x%08llx",
-                                       rd_data_array[reg_index] & (~reg_list[reg_index].reg_mask));
+                                       rd_data_array[reg_index] & (~display_mask));
                      val_print(ERROR, "\n       Masked Current PE Value  0x%08llx",
-                                 pe_buffer->reg_data[reg_index] & (~reg_list[reg_index].reg_mask));
+                                 pe_buffer->reg_data[reg_index] & (~display_mask));
                  } else {
                      val_print(ERROR, "    0x%016llx    FAIL",
                                                         pe_buffer->reg_data[reg_index]);
                      val_print(ERROR, "\n       Masked Primary PE Value  0x%016llx",
-                                       rd_data_array[reg_index] & (~reg_list[reg_index].reg_mask));
+                                       rd_data_array[reg_index] & (~display_mask));
                      val_print(ERROR, "\n       Masked Current PE Value  0x%016llx",
-                                 pe_buffer->reg_data[reg_index] & (~reg_list[reg_index].reg_mask));
+                                 pe_buffer->reg_data[reg_index] & (~display_mask));
                    }
                  reg_fail = reg_fail + 1;
              }
@@ -464,6 +485,45 @@ payload(uint32_t num_pe)
           total_fail = total_fail + reg_fail + cache_fail;
           reg_fail = 0;
           cache_fail = 0;
+      }
+  }
+
+  /* Compare equivalent secondary PEs to detect PMU register
+   * mismatches not covered by comparisons against the primary PE.
+   */
+  for (i = 0; i < num_pe; i++) {
+      if (i == my_index)
+          continue;
+      for (j = i + 1; j < num_pe; j++) {
+          if (j == my_index)
+              continue;
+          if (((g_pe_reg_info[i].reg_data[1] ^ g_pe_reg_info[j].reg_data[1]) &
+               MASK_MIDR) != 0)
+              continue;
+
+          for (uint32_t reg_index = 1; reg_index < NUM_OF_REGISTERS; reg_index++) {
+              if (reg_list[reg_index].reg_name == PMCEID0_EL0 ||
+                  reg_list[reg_index].reg_name == PMCEID1_EL0) {
+                  required_mask = ~0ULL;
+              } else if (reg_list[reg_index].reg_name == PMCR_EL0) {
+                  required_mask = MASK_PMCR_N;
+              } else {
+                  continue;
+              }
+
+              if (((g_pe_reg_info[i].reg_data[reg_index] ^
+                    g_pe_reg_info[j].reg_data[reg_index]) & required_mask) != 0) {
+                  val_print(ERROR, "\n       Same-MIDR PMU mismatch: PE index %d", i);
+                  val_print(ERROR, " vs PE index %d", j);
+                  val_print(ERROR, " in ");
+                  val_print(ERROR, reg_list[reg_index].reg_desc);
+                  val_print(ERROR, "\n       First PE Value  0x%016llx",
+                            g_pe_reg_info[i].reg_data[reg_index]);
+                  val_print(ERROR, "\n       Second PE Value 0x%016llx",
+                            g_pe_reg_info[j].reg_data[reg_index]);
+                  total_fail++;
+              }
+          }
       }
   }
 
