@@ -30,9 +30,9 @@ if [ "$#" -ne 1 ]; then
 fi
 
 if [ "$1" == "mem_test" ]; then
-    ACS_BUILD_TAG="${BUILD_TAG:-GCCNOLTO}"
+    ACS_BUILD_TAG="${ACS_EDK2_TOOLCHAIN_TAG:-GCCNOLTO}"
 else
-    ACS_BUILD_TAG="${BUILD_TAG:-GCC}"
+    ACS_BUILD_TAG="${ACS_EDK2_TOOLCHAIN_TAG:-GCC}"
 fi
 
 if [ "$ACS_BUILD_TAG" == "GCC" ] && [ "$1" != "mem_test" ] && [ "$(uname -m)" != "aarch64" ] && [ -z "${GCC_AARCH64_PREFIX}" ]
