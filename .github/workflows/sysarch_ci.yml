@@ -247,16 +247,16 @@ jobs:
           elif [[ "${{ matrix.toolchain }}" == "gcc" ]]; then
             PREFIX=$HOME/gcc-linux-gnu/install/bin/aarch64-none-linux-gnu-
           else
-            echo "BUILD_TAG=CLANGDWARF" >> "$GITHUB_ENV"
+            echo "ACS_EDK2_TOOLCHAIN_TAG=CLANGDWARF" >> "$GITHUB_ENV"
             echo "CLANGDWARF_BIN=/usr/bin/" >> "$GITHUB_ENV"
             exit 0
           fi
 
           if [[ "${{ matrix.target.arg }}" == "mem_test" ]]; then
-            echo "BUILD_TAG=GCCNOLTO" >> "$GITHUB_ENV"
+            echo "ACS_EDK2_TOOLCHAIN_TAG=GCCNOLTO" >> "$GITHUB_ENV"
             echo "GCCNOLTO_AARCH64_PREFIX=$PREFIX" >> "$GITHUB_ENV"
           else
-            echo "BUILD_TAG=GCC" >> "$GITHUB_ENV"
+            echo "ACS_EDK2_TOOLCHAIN_TAG=GCC" >> "$GITHUB_ENV"
             echo "GCC_AARCH64_PREFIX=$PREFIX" >> "$GITHUB_ENV"
           fi
 
@@ -274,13 +274,13 @@ jobs:
           source edksetup.sh
           make -C BaseTools/Source/C
           source ShellPkg/Application/sysarch-acs/tools/scripts/acsbuild.sh ${{ matrix.target.arg }}
-          build -a AARCH64 -t "$BUILD_TAG" -p ShellPkg/ShellPkg.dsc -m ShellPkg/Application/Shell/Shell.inf
+          build -a AARCH64 -t "$ACS_EDK2_TOOLCHAIN_TAG" -p ShellPkg/ShellPkg.dsc -m ShellPkg/Application/Shell/Shell.inf
 
       - name: Move output to toolchain folder
         run: |
           mkdir -p "artifacts/${{ matrix.toolchain }}"
-          cp "edk2/Build/Shell/DEBUG_${BUILD_TAG}/AARCH64/${{ matrix.target.outfile }}" "artifacts/${{ matrix.toolchain }}/${{ matrix.target.artifact }}"
-          cp "edk2/Build/Shell/DEBUG_${BUILD_TAG}/AARCH64/ShellPkg/Application/Shell/Shell/OUTPUT/Shell.efi" "artifacts/${{ matrix.toolchain }}/"
+          cp "edk2/Build/Shell/DEBUG_${ACS_EDK2_TOOLCHAIN_TAG}/AARCH64/${{ matrix.target.outfile }}" "artifacts/${{ matrix.toolchain }}/${{ matrix.target.artifact }}"
+          cp "edk2/Build/Shell/DEBUG_${ACS_EDK2_TOOLCHAIN_TAG}/AARCH64/ShellPkg/Application/Shell/Shell/OUTPUT/Shell.efi" "artifacts/${{ matrix.toolchain }}/"
 
       - name: Upload ${{ matrix.target.artifact }}
         uses: actions/upload-artifact@v4
