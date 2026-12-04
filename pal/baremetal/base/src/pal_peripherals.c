@@ -17,6 +17,7 @@
 
 #include "pal_pcie_enum.h"
 #include "pal_common_support.h"
+#include "pal_pci_bar.h"
 #include "platform_override_struct.h"
 
 extern const PLATFORM_OVERRIDE_UART_INFO_TABLE platform_uart_cfg;
@@ -95,8 +96,7 @@ pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
   uint32_t class_code;
   uint32_t bar_count;
   uint32_t bar_index;
-  uint32_t bar_reg_value;
-  uint64_t bar_value;
+  uint32_t bars[TYPE0_MAX_BARS];
   PERIPHERAL_INFO_BLOCK *info = *per_info;
   PERIPHERAL_INFO_BLOCK *start = peripheralInfoTable->info;
 
@@ -138,17 +138,33 @@ pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
           info->interface_type = 0;
           info->platform_type = 0;
 
+          for (bar_index = 0; bar_index < bar_count; bar_index++)
+            pal_pci_cfg_read(seg, bus, dev, func, BAR0_OFFSET + (4U * bar_index),
+                             &bars[bar_index]);
+
           for (bar_index = 0; bar_index < bar_count; bar_index++) {
-            pal_pci_cfg_read(seg, bus, dev, func, BAR0_OFFSET + (4 * bar_index), &bar_reg_value);
-            bar_value = pal_pcie_get_base(bdf, bar_index);
-            if (bar_value != 0) {
-              if (info->base0 == 0)
-                info->base0 = bar_value;
-              else if (info->base1 == 0)
-                info->base1 = bar_value;
+            PAL_PCI_BAR_INFO bar_info;
+
+            pal_pci_decode_bar(bars, bar_index, bar_count, &bar_info);
+
+            if (bar_info.raw != 0ULL) {
+              pal_print_msg(ACS_PRINT_INFO,
+                            "\n       BDF 0x%x BAR%u raw 0x%llx type %s decoded 0x%llx",
+                            info->bdf,
+                            bar_index,
+                            (unsigned long long)bar_info.raw,
+                            pal_pci_bar_res_type_str(bar_info.type),
+                            (unsigned long long)bar_info.decoded_base);
             }
 
-            if (BAR_REG(bar_reg_value) == BAR_64_BIT)
+            if (pal_pci_bar_is_mmio(&bar_info)) {
+              if (info->base0 == 0)
+                info->base0 = bar_info.decoded_base;
+              else if (info->base1 == 0)
+                info->base1 = bar_info.decoded_base;
+            }
+
+            if (bar_info.is_64bit)
               bar_index++;
           }
 
