@@ -16,6 +16,7 @@
 
 #include "pal_pcie_enum.h"
 #include "pal_common_support.h"
+#include "pal_pci_bar.h"
 #include "platform_override_struct.h"
 
 extern PCIE_INFO_TABLE *g_pcie_info_table;
@@ -797,37 +798,42 @@ pal_increment_bus_dev(uint32_t StartBdf)
 uint64_t
 pal_pcie_get_base(uint32_t bdf, uint32_t bar_index)
 {
-  uint32_t   Seg, Bus, Dev, Func;
-  uint32_t   offset;
-  uint32_t   bar_reg_lower_value;
-  uint32_t   bar_reg_upper_value;
-  uint64_t   bar_value, bar_upper_bits;
+  uint32_t         Seg, Bus, Dev, Func;
+  uint32_t         offset;
+  uint32_t         bars[2];
+  uint32_t         avail;
+  PAL_PCI_BAR_INFO bar_info;
+
+  if (bar_index >= TYPE0_MAX_BARS)
+    return 0;
 
   Seg  = PCIE_EXTRACT_BDF_SEG(bdf);
   Bus  = PCIE_EXTRACT_BDF_BUS(bdf);
   Dev  = PCIE_EXTRACT_BDF_DEV(bdf);
   Func = PCIE_EXTRACT_BDF_FUNC(bdf);
 
-  offset = BAR0_OFFSET + (4*bar_index);
+  offset = BAR0_OFFSET + (4U * bar_index);
+  bars[0] = 0U;
+  bars[1] = 0U;
 
-
-  pal_pci_cfg_read(Seg, Bus, Dev, Func, offset, &bar_reg_lower_value);
-
-  bar_value = bar_reg_lower_value & BAR_MASK;
-
-  if (BAR_REG(bar_reg_lower_value) == BAR_64_BIT)
-  {
-     pal_pci_cfg_read(Seg, Bus, Dev, Func, offset + 4, &bar_reg_upper_value);
-     bar_upper_bits = bar_reg_upper_value;
-     bar_value = bar_value | (bar_upper_bits << 32 );
+  pal_pci_cfg_read(Seg, Bus, Dev, Func, offset, &bars[0]);
+  avail = 1U;
+  if (((bar_index + 1U) < TYPE0_MAX_BARS) &&
+      (((bars[0] >> PAL_PCI_BAR_MIT_SHIFT) & PAL_PCI_BAR_MIT_MASK) == PAL_PCI_BAR_MIT_MMIO) &&
+      (((bars[0] >> PAL_PCI_BAR_MDT_SHIFT) & PAL_PCI_BAR_MDT_MASK) == PAL_PCI_BAR_MDT_64BIT)) {
+    pal_pci_cfg_read(Seg, Bus, Dev, Func, offset + 4U, &bars[1]);
+    avail = 2U;
   }
+
+  pal_pci_decode_bar(bars, 0U, avail, &bar_info);
+  if (!pal_pci_bar_is_mmio(&bar_info))
+    return 0;
 
   pal_print_msg(ACS_PRINT_INFO,
                 "\n       value read from BAR 0x%llx",
-                bar_value);
+                (unsigned long long)bar_info.decoded_base);
 
-  return bar_value;
-
+  return bar_info.decoded_base;
 }
 
 /**

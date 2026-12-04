@@ -27,6 +27,7 @@
 
 #include "pcie_enum.h"
 #include "pal_uefi.h"
+#include "pal_pci_bar.h"
 
 
 /**
@@ -174,7 +175,10 @@ palPcieGetBase(UINT32 bdf, UINT32 bar_index)
   PCI_TYPE_GENERIC              PciHeader;
   PCI_DEVICE_HEADER_TYPE_REGION *Device;
   UINT32                        InputSeg, InputBus, InputDev, InputFunc;
-  UINT64                        bar_value;
+  PAL_PCI_BAR_INFO              bar_info;
+
+  if (bar_index >= TYPE0_MAX_BARS)
+    return 0;
 
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiPciIoProtocolGuid, NULL, &HandleCount, &HandleBuffer);
   if (EFI_ERROR (Status)) {
@@ -198,15 +202,8 @@ palPcieGetBase(UINT32 bdf, UINT32 bar_index)
           if (!EFI_ERROR (Status)) {
             Device = &PciHeader.Device.Device;
             pal_mem_free(HandleBuffer);
-            if ((((Device->Bar[bar_index]) >> BAR_MDT_SHIFT) & BAR_MDT_MASK) == BITS_64)
-            {
-                bar_value = Device->Bar[bar_index + 1];
-                bar_value = (bar_value << 32) | (Device->Bar[bar_index]);
-                return bar_value;
-            }
-
-            else
-                return (Device->Bar[bar_index]);
+            pal_pci_decode_bar(Device->Bar, bar_index, TYPE0_MAX_BARS, &bar_info);
+            return pal_pci_bar_is_mmio(&bar_info) ? bar_info.decoded_base : 0;
         }
       }
 

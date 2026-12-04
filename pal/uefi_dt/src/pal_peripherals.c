@@ -33,6 +33,7 @@
 
 #include "platform_override.h"
 #include "pal_uefi.h"
+#include "pal_uefi_pci_bar.h"
 #include "bsa_pcie_enum.h"
 #include "pal_dt.h"
 #include "pal_dt_spec.h"
@@ -85,27 +86,6 @@ pal_peripheral_is_duplicate(PERIPHERAL_INFO_BLOCK *start,
 }
 
 STATIC
-UINT64
-pal_peripheral_get_bar_value(UINT32 *bar, UINT32 bar_index, UINT32 max_bars)
-{
-  UINT64 bar_value;
-
-  if (bar_index >= max_bars)
-    return 0;
-
-  bar_value = bar[bar_index];
-
-  if ((((bar_value) >> BAR_MDT_SHIFT) & BAR_MDT_MASK) == BITS_64) {
-    if ((bar_index + 1) < max_bars) {
-      bar_value = bar[bar_index + 1];
-      bar_value = (bar_value << 32) | bar[bar_index];
-    }
-  }
-
-  return bar_value;
-}
-
-STATIC
 VOID
 pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
                            PERIPHERAL_INFO_BLOCK **per_info)
@@ -116,7 +96,6 @@ pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
   UINTN                 HandleCount;
   UINTN                 Index;
   UINTN                 Seg, Bus, Dev, Func;
-  UINT32                bar_index;
   UINT32                bar_count;
   UINT32                DeviceBdf;
   UINT32                *bars;
@@ -175,19 +154,7 @@ pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
     info->baud_rate = 0;
     info->interface_type = 0;
 
-    for (bar_index = 0; bar_index < bar_count; bar_index++) {
-      UINT64 bar_value = pal_peripheral_get_bar_value(bars, bar_index, bar_count);
-
-      if (bar_value != 0) {
-        if (info->base0 == 0)
-          info->base0 = bar_value;
-        else if (info->base1 == 0)
-          info->base1 = bar_value;
-      }
-
-      if ((((bars[bar_index]) >> BAR_MDT_SHIFT) & BAR_MDT_MASK) == BITS_64)
-        bar_index++;
-    }
+    pal_uefi_populate_pci_mmio_bars(Pci, bars, bar_count, info);
 
     pal_print_msg(ACS_PRINT_INFO, "\n       BDF is 0x%x", info->bdf);
     pal_print_msg(ACS_PRINT_INFO, "\n       Class code is 0x%x", class_code);
