@@ -375,7 +375,7 @@ payload_check_arm_generic_uart_interrupt()
   }
   val_set_status(index, RESULT_SKIP(2));
   while (count != 0) {
-      timeout = TIMEOUT_LARGE;
+      timeout = val_time_get_timeout_ms();
       int_id    = val_peripheral_get_info(UART_GSIV, count - 1);
       interface_type = val_peripheral_get_info(UART_INTERFACE_TYPE, count - 1);
       l_uart_base = val_peripheral_get_info(UART_BASE0, count - 1);
@@ -428,6 +428,13 @@ payload_check_arm_generic_uart_interrupt()
 
           while (timeout && !uart_isr_received &&
                  IS_RESULT_PENDING(val_get_status(index))) {
+              if (val_time_delay_ms(ONE_MICROSECOND)) {
+                  val_print(ERROR, "\n       Polling delay failed");
+                  uart_clear_tx_interrupt();
+                  val_gic_free_irq(int_id, 0);
+                  val_set_status(index, RESULT_FAIL(5));
+                  return;
+              }
               timeout--;
           }
 

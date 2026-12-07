@@ -81,7 +81,7 @@ static
 void
 payload()
 {
-  uint32_t timeout = 0x100000;
+  uint32_t timeout = val_time_get_timeout_ms();
   uint32_t index = val_pe_get_index_mpid(val_pe_get_mpid());
   uint32_t data = 0;
   uint64_t pmcr_value = val_pe_reg_read(PMCR_EL0);
@@ -115,8 +115,15 @@ payload()
 
   set_pmu_overflow();
 
-  while ((--timeout > 0) && \
-         (IS_RESULT_PENDING(val_get_status(index))));
+  while ((--timeout > 0) &&
+         (IS_RESULT_PENDING(val_get_status(index)))) {
+      if (val_time_delay_ms(ONE_MICROSECOND)) {
+          val_print(ERROR, "\n       Polling delay failed");
+          val_pe_reg_write(PMCR_EL0, pmcr_value);
+          val_set_status(index, RESULT_FAIL(3));
+          return;
+      }
+  }
 
   val_pe_reg_write(PMCR_EL0, pmcr_value);
 exception_taken:

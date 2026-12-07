@@ -42,6 +42,7 @@ typedef struct acs_execution_policy {
     uint32_t timeout_pass;
     uint32_t timeout_fail;
     uint32_t timer_timeout_us;
+    uint32_t poll_timeout_us; /* Zero selects TIMEOUT_LARGE. */
     uint32_t pe_timeout_mult;
     uint32_t crypto_support;
     /*

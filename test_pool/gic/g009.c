@@ -48,7 +48,7 @@ payload()
 
     /*Check CNTHV interrupt received*/
     uint32_t data;
-    uint32_t timeout = TIMEOUT_LARGE;
+    uint32_t timeout = val_time_get_timeout_ms();
     uint64_t timer_expire_val = 100;
     uint32_t index = val_pe_get_index_mpid(val_pe_get_mpid());
 
@@ -93,7 +93,11 @@ payload()
 
     val_timer_set_vir_el2(timer_expire_val);
     while ((--timeout > 0) && (IS_RESULT_PENDING(val_get_status(index)))) {
-        ;
+        if (val_time_delay_ms(ONE_MICROSECOND)) {
+            val_print(ERROR, "\n       Polling delay failed");
+            val_set_status(index, RESULT_FAIL(5));
+            return;
+        }
     }
 
     if (timeout == 0) {

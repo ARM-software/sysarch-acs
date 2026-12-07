@@ -132,6 +132,7 @@ payload (void)
             {
                 val_print (ERROR, "\n      Installing ISR failed for IRQ: %x", e_intr_line);
                 val_set_status(pe_index, RESULT_FAIL(02));
+                val_memory_free_aligned(e_intr_map);
                 return;
             }
 
@@ -141,8 +142,19 @@ payload (void)
             val_exerciser_ops(GENERATE_L_INTR, e_intr_line, instance);
 
             /* PE busy polls to check the completion of interrupt service routine */
-            timeout = TIMEOUT_LARGE;
-            while ((--timeout > 0) && e_intr_pending);
+            timeout = val_time_get_timeout_ms();
+            while ((--timeout > 0) && e_intr_pending) {
+                if (val_time_delay_ms(ONE_MICROSECOND)) {
+                    val_print(ERROR, "\n       Polling delay failed");
+                    val_exerciser_ops(CLEAR_INTR, e_intr_line, instance);
+                    val_gic_end_of_interrupt(e_intr_line);
+                    val_gic_disableInterruptSource(e_intr_line);
+                    val_gic_free_irq(e_intr_line, 0);
+                    val_set_status(pe_index, RESULT_FAIL(4));
+                    val_memory_free_aligned(e_intr_map);
+                    return;
+                }
+            }
 
             if (timeout == 0) {
                 /* Deassert any stuck legacy line and uninstall ISR */

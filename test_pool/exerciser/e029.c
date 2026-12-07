@@ -61,7 +61,6 @@ payload()
   uint32_t data;
   uint32_t fail_cnt = 0;
   uint32_t test_skip = 1;
-  uint32_t timeout;
   exception = 0;
 
   pe_index = val_pe_get_index_mpid(val_pe_get_mpid());
@@ -143,8 +142,13 @@ payload()
       test_skip = 0;
 
       bar_data = (*(volatile addr_t *)e_data.bar_space.base_addr);
-      timeout = TIMEOUT_SMALL;
-      while (--timeout > 0);
+      /* Allow asynchronous error reporting to complete. */
+      if (val_time_delay_ms(val_time_get_timeout_ms())) {
+          val_print(ERROR, "\n       Delay failed");
+          val_pcie_enable_msa(e_bdf);
+          val_set_status(pe_index, RESULT_FAIL(5));
+          return;
+      }
 
 exception_return:
       /*

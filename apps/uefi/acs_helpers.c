@@ -590,6 +590,7 @@ command_init (void)
     /* Parse -timeout */
     CmdLineArg  = ShellCommandLineGetValue (ParamPackage, L"-timeout");
     if (CmdLineArg == NULL) {
+        policy->poll_timeout_us = POLL_TIMEOUT_DEFAULT;
         policy->timeout_pass = WAKEUP_WD_PASS_TIMEOUT_DEFAULT;
         policy->timeout_fail =
             policy->timeout_pass * WAKEUP_WD_FAILSAFE_TIMEOUT_MULTIPLIER;
@@ -599,6 +600,7 @@ command_init (void)
         CHAR16 buf[64];
         UINTN len = StrLen(CmdLineArg);
         UINTN i;
+        UINTN timeout_us;
 
         if (len >= (sizeof(buf) / sizeof(buf[0])))
             len = (sizeof(buf) / sizeof(buf[0])) - 1;
@@ -623,19 +625,22 @@ command_init (void)
             i--;
         }
 
-        policy->timeout_pass = (UINT32)StrDecimalToUintn(buf);
-        policy->timeout_fail =
-            policy->timeout_pass * WAKEUP_WD_FAILSAFE_TIMEOUT_MULTIPLIER;
-        policy->timer_timeout_us = policy->timeout_pass;
-        if (!(policy->timeout_pass >= TIMEOUT_THRESHOLD &&
-              policy->timeout_pass <= TIMEOUT_MAX_THRESHOLD)) {
-            Print(L"Invalid -timeout: pass timeout range should be within 500ms and 2sec\n");
+        timeout_us = StrDecimalToUintn(buf);
+        if (!(timeout_us >= TIMEOUT_THRESHOLD &&
+              timeout_us <= TIMEOUT_MAX_THRESHOLD)) {
+            Print(L"Invalid -timeout: pass timeout range should be within 500us and 2sec\n");
             return SHELL_INVALID_PARAMETER;
         }
 
-        Print(L"Timeouts (us): PASS=%d, FAIL=%d\n",
-              policy->timeout_pass, policy->timeout_fail);
+        policy->timeout_pass = (UINT32)timeout_us;
+        policy->timeout_fail =
+            policy->timeout_pass * WAKEUP_WD_FAILSAFE_TIMEOUT_MULTIPLIER;
+        policy->timer_timeout_us = policy->timeout_pass;
+        policy->poll_timeout_us = policy->timeout_pass;
     }
+    Print(L"Timeouts (us): POLL=%u, PASS=%u, FAIL=%u, TIMER=%u\n",
+          policy->poll_timeout_us, policy->timeout_pass,
+          policy->timeout_fail, policy->timer_timeout_us);
 
     /* Parse verbosity level */
     CmdLineArg  = ShellCommandLineGetValue (ParamPackage, L"-v");

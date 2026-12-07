@@ -126,7 +126,6 @@ payload(void *arg)
   uint64_t bar_base;
   uint32_t dp_type;
   uint32_t status;
-  uint32_t timeout;
   test_data_t *test_data = (test_data_t *)arg;
 
   pcie_device_bdf_table *bdf_tbl_ptr;
@@ -250,8 +249,13 @@ payload(void *arg)
        * even cause an sync/async exception.
        */
       bar_data = (*(volatile addr_t *)bar_base);
-      timeout = TIMEOUT_SMALL;
-      while (--timeout > 0);
+      /* Allow asynchronous error reporting to complete. */
+      if (val_time_delay_ms(val_time_get_timeout_ms())) {
+          val_print(ERROR, "\n       Delay failed");
+          val_pcie_enable_msa(bdf);
+          val_set_status(pe_index, RESULT_FAIL(3));
+          return;
+      }
 
 exception_return:
       /*

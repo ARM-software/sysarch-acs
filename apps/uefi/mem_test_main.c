@@ -114,9 +114,9 @@ HelpMsg (
          "-no_crypto_ext  Pass this flag if cryptography extension not supported due to export restrictions\n"
          "-p2p    Pass this flag to indicate that PCIe Hierarchy Supports Peer-to-Peer\n"
          "-cache  Pass this flag to indicate that if the test system supports PCIe address translation cache\n"
-         "-timeout <microseconds> \n"
-         "        Set pass timeout (delay in microseconds) for wakeup & WD & timer tests (500us - 2sec)\n"
-         "        Example: -timeout 2000 \n"
+         "-timeout [microseconds] \n"
+         "        Set polling, wakeup, WD and timer timeout (500us - 2sec)\n"
+         "        Example: -timeout 2000\n"
          "-os     Enable the execution of operating system tests\n"
          "-hyp    Enable the execution of hypervisor tests\n"
          "-ps     Enable the execution of platform security tests\n"
@@ -141,7 +141,7 @@ CONST SHELL_PARAM_ITEM ParamList[] = {
   {L"-m", TypeValue},    // -m    # Module to be run
   {L"-p2p", TypeFlag},   // -p2p  # Peer-to-Peer is supported
   {L"-cache", TypeFlag}, // -cache# PCIe address translation cache is supported
-  {L"-timeout", TypeValue}, // -timeout # Set timeout multiple for wakeup tests
+  {L"-timeout", TypeValue}, // -timeout # Timeout in microseconds
   {L"-help", TypeFlag},  // -help # help : info about commands
   {L"-h", TypeFlag},     // -h    # help : info about commands
   {L"-os", TypeFlag},    // -os   # Binary Flag to enable the execution of operating system tests.
@@ -228,6 +228,7 @@ command_init ()
   /* Parse -timeout */
   CmdLineArg  = ShellCommandLineGetValue (ParamPackage, L"-timeout");
   if (CmdLineArg == NULL) {
+      policy->poll_timeout_us = POLL_TIMEOUT_DEFAULT;
       policy->timeout_pass = WAKEUP_WD_PASS_TIMEOUT_DEFAULT;
       policy->timeout_fail =
           policy->timeout_pass * WAKEUP_WD_FAILSAFE_TIMEOUT_MULTIPLIER;
@@ -237,6 +238,7 @@ command_init ()
       CHAR16 buf[64];
       UINTN len = StrLen(CmdLineArg);
       UINTN i;
+      UINTN timeout_us;
 
       if (len >= (sizeof(buf) / sizeof(buf[0])))
           len = (sizeof(buf) / sizeof(buf[0])) - 1;
@@ -261,19 +263,22 @@ command_init ()
           i--;
       }
 
-      policy->timeout_pass = (UINT32)StrDecimalToUintn(buf);
-      policy->timeout_fail =
-          policy->timeout_pass * WAKEUP_WD_FAILSAFE_TIMEOUT_MULTIPLIER;
-      policy->timer_timeout_us = policy->timeout_pass;
-      if (!(policy->timeout_pass >= TIMEOUT_THRESHOLD &&
-            policy->timeout_pass <= TIMEOUT_MAX_THRESHOLD)) {
-          Print(L"Invalid -timeout: pass timeout range should be within 500ms and 2sec\n");
+      timeout_us = StrDecimalToUintn(buf);
+      if (!(timeout_us >= TIMEOUT_THRESHOLD &&
+            timeout_us <= TIMEOUT_MAX_THRESHOLD)) {
+          Print(L"Invalid -timeout: pass timeout range should be within 500us and 2sec\n");
           return SHELL_INVALID_PARAMETER;
       }
 
-      Print(L"Timeouts (us): PASS=%d, FAIL=%d\n",
-            policy->timeout_pass, policy->timeout_fail);
+      policy->timeout_pass = (UINT32)timeout_us;
+      policy->timeout_fail =
+          policy->timeout_pass * WAKEUP_WD_FAILSAFE_TIMEOUT_MULTIPLIER;
+      policy->timer_timeout_us = policy->timeout_pass;
+      policy->poll_timeout_us = policy->timeout_pass;
   }
+  Print(L"Timeouts (us): POLL=%u, PASS=%u, FAIL=%u, TIMER=%u\n",
+        policy->poll_timeout_us, policy->timeout_pass,
+        policy->timeout_fail, policy->timer_timeout_us);
 
     // Options with Values
   CmdLineArg  = ShellCommandLineGetValue (ParamPackage, L"-v");

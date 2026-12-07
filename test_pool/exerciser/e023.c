@@ -237,9 +237,15 @@ inject_error(uint32_t e_bdf, uint32_t instance, uint32_t aer_offset)
         if (msi_check == 1)
         {
             if (mask_value == 0) {
-                timeout = TIMEOUT_LARGE;
-                while ((--timeout > 0) && irq_pending)
-                {};
+                timeout = val_time_get_timeout_ms();
+                while ((timeout > 0) && irq_pending)
+                {
+                    timeout--;
+                    if (val_time_delay_ms(ONE_MICROSECOND)) {
+                        val_print(ERROR, "\n       Polling delay failed");
+                        return 1;
+                    }
+                }
 
                 if (timeout == 0)
                 {

@@ -27,7 +27,7 @@
 #define TEST_RULE  "ITS_DEV_4"
 #define TEST_DESC  "MSI originating from different master "
 
-static uint32_t irq_pending;
+static volatile uint32_t irq_pending;
 static uint32_t lpi_int_id = 0x204C;
 static uint32_t instance;
 
@@ -189,9 +189,17 @@ payload (void)
     val_exerciser_ops(GENERATE_MSI, msi_index, req_instance);
 
     /* PE busy polls to check the completion of interrupt service routine */
-    timeout = TIMEOUT_MEDIUM;
-    while ((--timeout > 0) && irq_pending)
-        {};
+    timeout = val_time_get_timeout_ms();
+    while ((timeout > 0) && irq_pending)
+    {
+        timeout--;
+        if (val_time_delay_ms(ONE_MICROSECOND)) {
+            val_print(ERROR, "\n       Polling delay failed");
+            val_gic_free_msi(req_bdf, device_id, its_id, lpi_int_id + instance, msi_index);
+            val_set_status(index, RESULT_FAIL(6));
+            return;
+        }
+    }
 
     /* Interrupt must not be generated */
     if (irq_pending == 0) {

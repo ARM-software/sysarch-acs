@@ -262,8 +262,20 @@ payload(void)
     }
 
     test_skip = 0;
-    timeout = TIMEOUT_LARGE;
-    while ((--timeout > 0) && !exception_observed);
+    timeout = val_time_get_timeout_ms();
+    while ((--timeout > 0) && !exception_observed) {
+        if (val_time_delay_ms(ONE_MICROSECOND)) {
+            val_print(ERROR, "\n       Polling delay failed");
+            branch_to_test = NULL;
+            branch_stack_pointer = 0;
+            restore_mefn_serr_state(e_bdf, mefn_serr_enable);
+            val_pcie_clear_signaled_system_error(e_bdf);
+            val_exerciser_set_param(MEFN_IRQ_RESTORE, 0, e_bdf, instance);
+            clear_mefn_irq_state(mefn_irq);
+            val_set_status(pe_index, RESULT_FAIL(2));
+            return;
+        }
+    }
 
 exception_return:
     mefn_observed = exception_observed;

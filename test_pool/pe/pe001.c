@@ -402,9 +402,15 @@ payload(uint32_t num_pe)
 
   for (i = 0; i < num_pe; i++) {
       if (i != my_index) {
-          timeout = TIMEOUT_LARGE;
+          timeout = val_time_get_timeout_ms();
           val_execute_on_pe(i, id_regs_check, (uint64_t)g_pe_reg_info);
-          while ((--timeout) && (IS_RESULT_PENDING(val_get_status(i))));
+          while ((--timeout) && (IS_RESULT_PENDING(val_get_status(i)))) {
+              if (val_time_delay_ms(ONE_MICROSECOND)) {
+                  val_print(ERROR, "\n       Polling delay failed");
+                  val_set_status(my_index, RESULT_FAIL(4));
+                  return;
+              }
+          }
 
           if(timeout == 0) {
               val_print(ERROR, "\n       **Timed out** for PE index = %d", i);

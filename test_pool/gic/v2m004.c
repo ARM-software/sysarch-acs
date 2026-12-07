@@ -45,7 +45,7 @@ payload()
 
   uint32_t num_spi;
   uint32_t instance;
-  uint32_t timeout = TIMEOUT_MEDIUM;
+  uint32_t timeout = val_time_get_timeout_ms();
   uint32_t msi_frame, min_spi_id;
   uint64_t frame_base;
   uint32_t index = val_pe_get_index_mpid(val_pe_get_mpid());
@@ -84,7 +84,13 @@ payload()
 
     val_mmio_write(val_get_gicd_base() + GICD_ISPENDR + (4 * reg_offset), 1 << reg_shift);
 
+    timeout = val_time_get_timeout_ms();
     while ((timeout > 0) && (IS_RESULT_PENDING(val_get_status(index)))) {
+      if (val_time_delay_ms(ONE_MICROSECOND)) {
+          val_print(ERROR, "\n       Polling delay failed");
+          val_set_status(index, RESULT_FAIL(4));
+          return;
+      }
       timeout--;
     }
 
@@ -99,7 +105,13 @@ payload()
     /* Generate the Interrupt by writing the int_id to SETSPI_NS Register */
     val_mmio_write(frame_base + GICv2m_MSI_SETSPI, int_id);
 
+    timeout = val_time_get_timeout_ms();
     while ((timeout > 0) && (IS_RESULT_PENDING(val_get_status(index)))) {
+      if (val_time_delay_ms(ONE_MICROSECOND)) {
+          val_print(ERROR, "\n       Polling delay failed");
+          val_set_status(index, RESULT_FAIL(4));
+          return;
+      }
       timeout--;
     }
 

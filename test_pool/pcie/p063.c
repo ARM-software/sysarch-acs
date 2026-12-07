@@ -24,6 +24,8 @@
 #define TEST_RULE  "RI_RST_1"
 #define TEST_DESC  "Check Function level reset: RCiEP/iEP "
 
+#define FLR_TIMEOUT 5000
+
 static
 uint32_t is_flr_failed(uint32_t bdf)
 {
@@ -148,7 +150,7 @@ payload(void)
            * ready to respond to configuration read. Hence check
            * for the vendor id to be 0x0001 to ensure device is
            * initilaised and ready to respond */
-          timeout = (5 * TIMEOUT_LARGE);
+          timeout = FLR_TIMEOUT; /* 5000 polls with a 1 ms delay */
           while (timeout-- > 0)
           {
               val_pcie_read_cfg(bdf, 0, &reg_value);
