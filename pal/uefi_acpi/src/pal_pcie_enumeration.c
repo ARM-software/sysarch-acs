@@ -27,7 +27,6 @@
 
 #include "pcie_enum.h"
 #include "pal_uefi.h"
-#include "pal_pci_bar.h"
 
 
 /**
@@ -175,10 +174,10 @@ palPcieGetBase(UINT32 bdf, UINT32 bar_index)
   PCI_TYPE_GENERIC              PciHeader;
   PCI_DEVICE_HEADER_TYPE_REGION *Device;
   UINT32                        InputSeg, InputBus, InputDev, InputFunc;
-  PAL_PCI_BAR_INFO              bar_info;
-
-  if (bar_index >= TYPE0_MAX_BARS)
-    return 0;
+  UINT32                        bar_lower;
+  UINT32                        mdt;
+  UINT32                        max_bars;
+  UINT64                        bar_value;
 
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiPciIoProtocolGuid, NULL, &HandleCount, &HandleBuffer);
   if (EFI_ERROR (Status)) {
@@ -201,9 +200,29 @@ palPcieGetBase(UINT32 bdf, UINT32 bar_index)
           Status = Pci->Pci.Read (Pci, EfiPciIoWidthUint32, 0, sizeof (PciHeader)/sizeof (UINT32), &PciHeader);
           if (!EFI_ERROR (Status)) {
             Device = &PciHeader.Device.Device;
+            max_bars = ((PciHeader.Device.Hdr.HeaderType & HEADER_LAYOUT_CODE) == HEADER_TYPE_DEVICE) ?
+                       TYPE0_MAX_BARS : TYPE1_MAX_BARS;
             pal_mem_free(HandleBuffer);
-            pal_pci_decode_bar(Device->Bar, bar_index, TYPE0_MAX_BARS, &bar_info);
-            return pal_pci_bar_is_mmio(&bar_info) ? bar_info.decoded_base : 0;
+
+            if (bar_index >= max_bars)
+              return 0;
+
+            bar_lower = Device->Bar[bar_index];
+            /* Differentiate I/O vs MMIO first so I/O bit 2 is never read as 64-bit MMIO. */
+            if (((bar_lower >> BAR_MIT_SHIFT) & BAR_MIT_MASK) == IO) {
+              return (UINT64)(bar_lower & BAR_IO_MASK);
+            }
+
+            mdt = (bar_lower >> BAR_MDT_SHIFT) & BAR_MDT_MASK;
+            if (mdt == BITS_32) {
+              return (UINT64)(bar_lower & BAR_MASK);
+            }
+            if ((mdt == BITS_64) && ((bar_index + 1U) < max_bars)) {
+              bar_value = ((UINT64)Device->Bar[bar_index + 1U] << 32) |
+                          (UINT64)(bar_lower & BAR_MASK);
+              return bar_value;
+            }
+            return 0;
         }
       }
 
