@@ -44,6 +44,11 @@
 #define MASK_CCSIDR_LS    0xFFFFFFFFFFFFFFF8
 
 #define MAX_CACHE_LEVEL   7
+#define ID_AA64PFR0_EL_FIELD_WIDTH  4
+#define ID_AA64PFR0_EL_FIELD_MASK   0xFULL
+#define ID_AA64PFR0_EL_MAX          3
+#define ID_AA64PFR0_EL_AA64_ONLY    1
+#define ID_AA64PFR0_EL_AA64_AA32    2
 
 uint64_t rd_data_array[NUM_OF_REGISTERS];
 uint64_t cache_list[MAX_CACHE_LEVEL];
@@ -122,6 +127,27 @@ is_feat_mpam_implemented(void)
     return 0;
 }
 
+static uint64_t
+normalize_pfr0_aarch32_el_support(uint64_t reg_value)
+{
+    uint32_t el;
+    uint64_t field;
+
+    for (el = 0; el <= ID_AA64PFR0_EL_MAX; el++) {
+        field = (reg_value >> (el * ID_AA64PFR0_EL_FIELD_WIDTH)) &
+                ID_AA64PFR0_EL_FIELD_MASK;
+
+        if (field == ID_AA64PFR0_EL_AA64_AA32) {
+            reg_value &= ~(ID_AA64PFR0_EL_FIELD_MASK <<
+                           (el * ID_AA64PFR0_EL_FIELD_WIDTH));
+            reg_value |= ((uint64_t)ID_AA64PFR0_EL_AA64_ONLY <<
+                          (el * ID_AA64PFR0_EL_FIELD_WIDTH));
+        }
+    }
+
+    return reg_value;
+}
+
 uint64_t
 return_reg_value(uint32_t reg, uint8_t dependency)
 {
@@ -133,6 +159,9 @@ return_reg_value(uint32_t reg, uint8_t dependency)
           return 0;
       }
   }
+
+  if (reg == ID_AA64PFR0_EL1)
+      return normalize_pfr0_aarch32_el_support(val_pe_reg_read(reg));
 
   if(dependency == 0)
       return val_pe_reg_read(reg);
@@ -166,13 +195,8 @@ return_reg_value(uint32_t reg, uint8_t dependency)
             return 0;
         break;
 
-    case AA32: // If the register is UNK in pure AArch64 implementation, then skip register check
-        temp = val_pe_reg_read(ID_AA64PFR0_EL1);
-        temp = (temp & 1);
-        if(temp == 0)
-            return val_pe_reg_read(reg);
-        else
-            return 0;
+    case AA32: // AArch32-only ID registers are outside BSA scope
+        return 0;
         break;
 
     case PMUV3: // If PMUv3 is not supported, then skip register check
@@ -332,6 +356,8 @@ payload(uint32_t num_pe)
       val_set_status(my_index, RESULT_SKIP(1));
       return;
   }
+
+  val_print(INFO, "\n       BSA ignores AArch32-only PE feature differences");
 
   /* Loop CLIDR to check if a cache level is implemented */
   i = 0;
