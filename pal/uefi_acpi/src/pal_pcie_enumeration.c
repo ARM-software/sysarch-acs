@@ -174,6 +174,9 @@ palPcieGetBase(UINT32 bdf, UINT32 bar_index)
   PCI_TYPE_GENERIC              PciHeader;
   PCI_DEVICE_HEADER_TYPE_REGION *Device;
   UINT32                        InputSeg, InputBus, InputDev, InputFunc;
+  UINT32                        bar_lower;
+  UINT32                        mdt;
+  UINT32                        max_bars;
   UINT64                        bar_value;
 
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiPciIoProtocolGuid, NULL, &HandleCount, &HandleBuffer);
@@ -197,16 +200,29 @@ palPcieGetBase(UINT32 bdf, UINT32 bar_index)
           Status = Pci->Pci.Read (Pci, EfiPciIoWidthUint32, 0, sizeof (PciHeader)/sizeof (UINT32), &PciHeader);
           if (!EFI_ERROR (Status)) {
             Device = &PciHeader.Device.Device;
+            max_bars = ((PciHeader.Device.Hdr.HeaderType & HEADER_LAYOUT_CODE) == HEADER_TYPE_DEVICE) ?
+                       TYPE0_MAX_BARS : TYPE1_MAX_BARS;
             pal_mem_free(HandleBuffer);
-            if ((((Device->Bar[bar_index]) >> BAR_MDT_SHIFT) & BAR_MDT_MASK) == BITS_64)
-            {
-                bar_value = Device->Bar[bar_index + 1];
-                bar_value = (bar_value << 32) | (Device->Bar[bar_index]);
-                return bar_value;
+
+            if (bar_index >= max_bars)
+              return 0;
+
+            bar_lower = Device->Bar[bar_index];
+            /* Differentiate I/O vs MMIO first so I/O bit 2 is never read as 64-bit MMIO. */
+            if (((bar_lower >> BAR_MIT_SHIFT) & BAR_MIT_MASK) == IO) {
+              return (UINT64)(bar_lower & BAR_IO_MASK);
             }
 
-            else
-                return (Device->Bar[bar_index]);
+            mdt = (bar_lower >> BAR_MDT_SHIFT) & BAR_MDT_MASK;
+            if (mdt == BITS_32) {
+              return (UINT64)(bar_lower & BAR_MASK);
+            }
+            if ((mdt == BITS_64) && ((bar_index + 1U) < max_bars)) {
+              bar_value = ((UINT64)Device->Bar[bar_index + 1U] << 32) |
+                          (UINT64)(bar_lower & BAR_MASK);
+              return bar_value;
+            }
+            return 0;
         }
       }
 

@@ -79,6 +79,109 @@ pal_peripheral_msi_supported(uint32_t bdf)
 }
 
 static void
+pal_peripheral_populate_mmio_bars(const uint32_t        *bars,
+                                  uint32_t               bar_count,
+                                  PERIPHERAL_INFO_BLOCK *info)
+{
+  uint32_t bar_index;
+
+  for (bar_index = 0U; bar_index < bar_count; bar_index++) {
+    uint32_t    bar_lo = bars[bar_index];
+    uint32_t    mdt;
+    uint64_t    raw_bar;
+    uint64_t    decoded_base = 0ULL;
+    const char *type_str;
+
+    /* Differentiate I/O vs MMIO first so I/O BARs never populate MMIO base0/base1. */
+    if (((bar_lo >> BAR_MIT_SHIFT) & BAR_MIT_MASK) == IO) {
+      raw_bar      = (uint64_t)bar_lo;
+      decoded_base = (uint64_t)(bar_lo & BAR_IO_MASK);
+      pal_print_msg(ACS_PRINT_INFO,
+                    "\n       BDF 0x%x BAR%u raw 0x%llx type IO decoded 0x%llx",
+                    info->bdf,
+                    bar_index,
+                    (unsigned long long)raw_bar,
+                    (unsigned long long)decoded_base);
+      continue;
+    }
+
+    mdt = (bar_lo >> BAR_MDT_SHIFT) & BAR_MDT_MASK;
+    if (mdt == BITS_32) {
+      raw_bar      = (uint64_t)bar_lo;
+      decoded_base = (uint64_t)(bar_lo & BAR_MASK);
+      type_str     = (decoded_base != 0ULL) ? "MMIO32" : "NONE";
+    } else if (mdt == BITS_64) {
+      if ((bar_index + 1U) < bar_count) {
+        raw_bar      = (((uint64_t)bars[bar_index + 1U]) << 32) | (uint64_t)bar_lo;
+        decoded_base = (((uint64_t)bars[bar_index + 1U]) << 32) | (uint64_t)(bar_lo & BAR_MASK);
+        type_str     = (decoded_base != 0ULL) ? "MMIO64" : "NONE";
+      } else {
+        raw_bar      = (uint64_t)bar_lo;
+        decoded_base = 0ULL;
+        type_str     = "RESERVED";
+      }
+    } else {
+      raw_bar      = (uint64_t)bar_lo;
+      decoded_base = 0ULL;
+      type_str     = "RESERVED";
+    }
+
+    if (raw_bar != 0ULL) {
+      pal_print_msg(ACS_PRINT_INFO,
+                    "\n       BDF 0x%x BAR%u raw 0x%llx type %s decoded 0x%llx",
+                    info->bdf,
+                    bar_index,
+                    (unsigned long long)raw_bar,
+                    type_str,
+                    (unsigned long long)decoded_base);
+    }
+
+    if (decoded_base != 0ULL) {
+      if (info->base0 == 0ULL)
+        info->base0 = decoded_base;
+      else if (info->base1 == 0ULL)
+        info->base1 = decoded_base;
+    }
+
+    if (mdt == BITS_64)
+      bar_index++;
+  }
+}
+
+static uint64_t
+pal_peripheral_get_pci_mmio_base0(uint32_t bdf)
+{
+  uint32_t seg = PCIE_EXTRACT_BDF_SEG(bdf);
+  uint32_t bus = PCIE_EXTRACT_BDF_BUS(bdf);
+  uint32_t dev = PCIE_EXTRACT_BDF_DEV(bdf);
+  uint32_t fn  = PCIE_EXTRACT_BDF_FUNC(bdf);
+  uint32_t bar_index;
+
+  for (bar_index = 0U; bar_index < TYPE0_MAX_BARS; bar_index++) {
+    uint32_t bar_lo = 0U;
+    uint32_t mdt;
+    uint64_t bar_base;
+
+    pal_pci_cfg_read(seg, bus, dev, fn, BAR0_OFFSET + (4U * bar_index), &bar_lo);
+    if (((bar_lo >> BAR_MIT_SHIFT) & BAR_MIT_MASK) != MMIO)
+      continue;
+
+    mdt = (bar_lo >> BAR_MDT_SHIFT) & BAR_MDT_MASK;
+    if ((mdt == BITS_64) && ((bar_index + 1U) >= TYPE0_MAX_BARS))
+      break;
+
+    bar_base = pal_pcie_get_base(bdf, bar_index);
+    if (bar_base != 0ULL)
+      return bar_base;
+
+    if (mdt == BITS_64)
+      bar_index++;
+  }
+
+  return 0ULL;
+}
+
+static void
 pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
                            PERIPHERAL_INFO_BLOCK **per_info)
 {
@@ -95,8 +198,7 @@ pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
   uint32_t class_code;
   uint32_t bar_count;
   uint32_t bar_index;
-  uint32_t bar_reg_value;
-  uint64_t bar_value;
+  uint32_t bars[TYPE0_MAX_BARS];
   PERIPHERAL_INFO_BLOCK *info = *per_info;
   PERIPHERAL_INFO_BLOCK *start = peripheralInfoTable->info;
 
@@ -138,19 +240,11 @@ pal_peripheral_add_all_pci(PERIPHERAL_INFO_TABLE *peripheralInfoTable,
           info->interface_type = 0;
           info->platform_type = 0;
 
-          for (bar_index = 0; bar_index < bar_count; bar_index++) {
-            pal_pci_cfg_read(seg, bus, dev, func, BAR0_OFFSET + (4 * bar_index), &bar_reg_value);
-            bar_value = pal_pcie_get_base(bdf, bar_index);
-            if (bar_value != 0) {
-              if (info->base0 == 0)
-                info->base0 = bar_value;
-              else if (info->base1 == 0)
-                info->base1 = bar_value;
-            }
+          for (bar_index = 0; bar_index < bar_count; bar_index++)
+            pal_pci_cfg_read(seg, bus, dev, func, BAR0_OFFSET + (4U * bar_index),
+                             &bars[bar_index]);
 
-            if (BAR_REG(bar_reg_value) == BAR_64_BIT)
-              bar_index++;
-          }
+          pal_peripheral_populate_mmio_bars(bars, bar_count, info);
 
           pal_print_msg(ACS_PRINT_DEBUG, "\n       BDF is 0x%x", info->bdf);
           pal_print_msg(ACS_PRINT_DEBUG, "\n       Class code is 0x%x", class_code);
@@ -181,7 +275,6 @@ pal_peripheral_create_info_table(PERIPHERAL_INFO_TABLE *peripheralInfoTable)
 
   uint32_t   DeviceBdf = 0;
   uint32_t   StartBdf  = 0;
-  uint32_t   bar_index = 0;
   uint32_t   class_code = 0;
   uint32_t   i = 0;
   uint64_t   uart;
@@ -214,12 +307,7 @@ pal_peripheral_create_info_table(PERIPHERAL_INFO_TABLE *peripheralInfoTable)
        DeviceBdf = pal_pcie_get_bdf(USB_CLASSCODE, StartBdf);
        if (DeviceBdf != 0) {
           per_info->type  = PERIPHERAL_TYPE_USB;
-          for (bar_index = 0; bar_index < TYPE0_MAX_BARS; bar_index++)
-          {
-              per_info->base0 = pal_pcie_get_base(DeviceBdf, bar_index);
-              if (per_info->base0 != 0)
-                  break;
-          }
+          per_info->base0 = pal_peripheral_get_pci_mmio_base0(DeviceBdf);
           per_info->bdf   = DeviceBdf;
           per_info->platform_type = 0;
           pal_pci_cfg_read(PCIE_EXTRACT_BDF_SEG(DeviceBdf),
@@ -250,12 +338,7 @@ pal_peripheral_create_info_table(PERIPHERAL_INFO_TABLE *peripheralInfoTable)
        if (DeviceBdf != 0) {
           per_info->type  = PERIPHERAL_TYPE_SATA;
           per_info->irq   = platform_sata_cfg.GlobalSystemInterrupt;
-          for (bar_index = 0; bar_index < TYPE0_MAX_BARS; bar_index++)
-          {
-              per_info->base0 = pal_pcie_get_base(DeviceBdf, bar_index);
-              if (per_info->base0 != 0)
-                  break;
-          }
+          per_info->base0 = pal_peripheral_get_pci_mmio_base0(DeviceBdf);
           per_info->platform_type = 0;
           per_info->bdf   = DeviceBdf;
           pal_pci_cfg_read(PCIE_EXTRACT_BDF_SEG(DeviceBdf),
