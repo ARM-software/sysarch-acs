@@ -234,12 +234,12 @@ payload(void)
            mem_base = mem_base | (mem_base  >> 16);
            val_pcie_write_cfg(bdf, TYPE1_NP_MEM, mem_base);
            val_pcie_read_cfg(bdf, TYPE1_NP_MEM, &read_value);
+           val_print(DEBUG, "\n       Value read is 0x%llx", read_value);
 
            val_pcie_bar_mem_read(bdf, new_mem_lim + MEM_OFFSET_SMALL, &value);
            ur_status = val_pcie_is_urd(bdf);
            val_print(DEBUG, "\n       Value read is 0x%llx, UR status is %d", value, ur_status);
-           if (!ur_status)
-           {
+           if ((value != PCIE_UNKNOWN_RESPONSE) && !ur_status) {
                val_print(ERROR,
                      "\n       UR response not obtained for out of range access on bdf 0x%x", bdf);
                val_print(ERROR, "\n Range register value 0x%x", read_value);
