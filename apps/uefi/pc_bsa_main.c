@@ -110,6 +110,7 @@ freeAcsMem()
     val_tpm2_free_info_table();
     val_free_shared_mem();
     val_srat_free_info_table();
+    val_smbios_free_info_table();
 }
 
 static UINT32
@@ -190,6 +191,7 @@ execute_tests()
     createWatchdogInfoTable();
     createPcieVirtInfoTable();
     createPeripheralInfoTable();
+    createSmbiosInfoTable();
     createDmaInfoTable();
     createTpm2InfoTable();
     createSratInfoTable();
@@ -202,7 +204,7 @@ execute_tests()
         /* Merge arch rules if any, then apply CLI filters (-skip, -m, -skipmodule) */
         filter_rule_list_by_cli(ctx);
         if (ctx->rule_count == 0 || ctx->rule_list == NULL)
-            goto exit_acs;
+            goto free_acs;
 
         /* Print rule selections */
         print_selection_summary();
@@ -215,6 +217,7 @@ print_test_status:
     val_print_acs_test_status_summary();
     val_print(INFO, "\n      *** PC BSA tests complete. Reset the system. ***\n\n");
 
+free_acs:
     freeAcsMem();
 
 exit_acs:
