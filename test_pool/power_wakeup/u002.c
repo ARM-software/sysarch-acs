@@ -24,8 +24,8 @@
 #define TEST_RULE "B_WAK_03, B_WAK_07"
 #define TEST_DESC "Wake from EL1 VIR Timer Int           "
 
-static uint32_t g_el1vir_int_received;
-static uint32_t g_failsafe_int_rcvd;
+static volatile uint32_t g_el1vir_int_received;
+static volatile uint32_t g_failsafe_int_rcvd;
 static
 void
 isr_failsafe()
@@ -93,6 +93,7 @@ payload2()
   uint32_t intid;
   uint32_t index = val_pe_get_index_mpid(val_pe_get_mpid());
   uint32_t delay_loop = MAX_SPIN_LOOPS;
+  uint64_t saved_daif;
   uint32_t timer_expire_val =
       CEIL_TO_MAX_SYS_TIMEOUT(val_get_timeout_to_ticks(acs_policy_get_timeout_pass()));
 
@@ -106,8 +107,15 @@ payload2()
   g_failsafe_int_rcvd = 0;
   g_el1vir_int_received = 0;
   wakeup_set_failsafe();
+
+  /* Defer the virtual timer ISR until WFI completes so it cannot disable
+   * both timers before WFI. PSTATE.I masks IRQ delivery, not WFI wakeup.
+   */
+  saved_daif = read_daif();
+  disable_irq();
   val_timer_set_vir_el1(timer_expire_val);
   val_power_enter_semantic(BSA_POWER_SEM_B);
+  write_daif(saved_daif);
 
   /* Add a delay loop after WFI called in case PE needs some time to enter WFI state
    * exit in case test or failsafe int is received
