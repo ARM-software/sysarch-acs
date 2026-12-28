@@ -31,6 +31,53 @@ static uint64_t          heap_top;
 static uint8_t           heap_init_done;
 
 /**
+  Stalls the CPU for at least the requested number of microseconds.
+
+  @param time_ms  The minimum number of microseconds to delay.
+
+  @return PAL_STATUS_SUCCESS on success, PAL_STATUS_ERROR if CNTFRQ_EL0 is zero
+          or the requested delay cannot be represented in counter ticks.
+**/
+uint64_t
+pal_time_delay_ms(uint64_t time_ms)
+{
+  uint64_t counter_freq;
+  uint64_t seconds;
+  uint64_t ticks;
+  uint64_t partial_ticks;
+  uint64_t start_count;
+  uint64_t current_count;
+
+  if (time_ms == 0u)
+    return PAL_STATUS_SUCCESS;
+
+  __asm__ volatile("mrs %0, cntfrq_el0" : "=r" (counter_freq));
+  if (counter_freq == 0u)
+    return PAL_STATUS_ERROR;
+
+  /* Split the conversion to avoid overflowing time_ms * counter_freq. */
+  seconds = time_ms / 1000000u;
+  if (seconds > UINT64_MAX / counter_freq)
+    return PAL_STATUS_ERROR;
+
+  ticks = seconds * counter_freq;
+  /* CNTFRQ_EL0 is 32 bits, so this sub-second product fits in 64 bits. */
+  partial_ticks = (time_ms % 1000000u) * counter_freq;
+  /* Round up once for the whole delay. */
+  partial_ticks = partial_ticks / 1000000u + ((partial_ticks % 1000000u) != 0u);
+  if (ticks > UINT64_MAX - partial_ticks)
+    return PAL_STATUS_ERROR;
+  ticks += partial_ticks;
+
+  __asm__ volatile("isb\n\tmrs %0, cntpct_el0" : "=r" (start_count) : : "memory");
+  do {
+    __asm__ volatile("mrs %0, cntpct_el0" : "=r" (current_count) : : "memory");
+  } while ((current_count - start_count) < ticks);
+
+  return PAL_STATUS_SUCCESS;
+}
+
+/**
   @brief  Check whether a value is a power of two.
 
   @param  value  Value to check.

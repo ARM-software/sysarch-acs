@@ -910,17 +910,17 @@ val_pe_get_far(void *context)
 }
 
 /**
-  Stalls the CPU for the number of microseconds specified by MicroSeconds.
+  Stalls the CPU for at least the requested number of microseconds.
 
-  @param  MicroSeconds  The minimum number of microseconds to delay.
+  @param  time_ms  The minimum number of microseconds to delay.
 
-  @return The value of MicroSeconds inputted.
+  @return 0 on success, nonzero if the platform delay fails.
 
 **/
 uint64_t
-val_time_delay_ms(uint64_t timer_ms)
+val_time_delay_ms(uint64_t time_ms)
 {
-  return pal_time_delay_ms(timer_ms);
+  return pal_time_delay_ms(time_ms);
 }
 
 uint64_t
