@@ -802,22 +802,6 @@ pal_mem_phys_to_virt (
 
 
 /**
-  Stalls the CPU for the number of microseconds specified by MicroSeconds.
-
-  @param  MicroSeconds  The minimum number of microseconds to delay.
-
-  @return 0 - Success
-
-**/
-uint64_t
-pal_time_delay_ms(uint64_t MicroSeconds)
-{
-  (void) MicroSeconds;
-  pal_warn_not_implemented(__func__);
-  return 0;
-}
-
-/**
   @brief   Creates a buffer with length equal to size within the
            address range (mem_base, mem_base + mem_size)
 
