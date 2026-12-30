@@ -103,7 +103,7 @@ WakeUpRD(void)
         if (!tmp) break;
         if ((++spin & GICR_WAKER_SPIN_DELAY_MASK) == 0) {
           /* Give sim time to advance without hammering MMIO */
-          val_time_delay_ms(1);
+          val_time_delay_ms(ONE_MICROSECOND);
         }
     } while (--timeout);
 #else

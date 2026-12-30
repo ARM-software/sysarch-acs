@@ -23,6 +23,8 @@
 #define TEST_RULE  "PCI_SM_02"
 #define TEST_DESC  "Check Function level reset            "
 
+#define FLR_TIMEOUT 5000
+
 static
 uint32_t is_flr_failed(uint32_t bdf)
 {
@@ -140,13 +142,13 @@ payload(void)
           /* If test runs for atleast an endpoint */
           test_skip = 0;
 
-          /* If Vendor Id is 0xFFFF after max FLR period, wait
-           * for 1 ms and read again. Keep polling for 5 secs
-           * Vendor Id will be 0x0001 if the device is not yet
-           * ready to respond to configuration read. Hence check
-           * for the vendor id to be 0x0001 to ensure device is
-           * initilaised and ready to respond */
-          timeout = (5 * TIMEOUT_LARGE);
+          /* If Vendor Id is 0xFFFF after max FLR period, wait and read again.
+           * Keep polling for 5 secs. Vendor Id will be 0x0001 if the device is
+           * not yet ready to respond to configuration reads. Hence check for
+           * both values until the device is initialized and ready to respond.
+           * Wait for 1 ms between reads, for up to 5000 retries.
+           */
+          timeout = FLR_TIMEOUT;
           while (timeout-- > 0)
           {
               val_pcie_read_cfg(bdf, 0, &reg_value);
@@ -156,6 +158,11 @@ payload(void)
                  ((vendor_id == TYPE01_VIDR_MASK) || (vendor_id == VIDR_RRS_MASK)))
               {
                   status = val_time_delay_ms(ONE_MILLISECOND);
+                  if (status) {
+                      val_pcie_restore_config_state(bdf, &func_config_state);
+                      val_set_status(pe_index, RESULT_FAIL(01));
+                      return;
+                  }
                   continue;
               }
               else

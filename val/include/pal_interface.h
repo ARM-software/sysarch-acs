@@ -126,6 +126,7 @@
 
 /* The following are common across all platform unless guarded explicitly */
 
+#define ONE_MICROSECOND 1
 #define ONE_MILLISECOND 1000
 #define PAL_TIME_US_INVALID (~0ULL)
 
@@ -807,7 +808,7 @@ void     pal_mem_set(void *buf, uint32_t size, uint8_t value);
 void    *pal_mem_virt_to_phys(void *va);
 void    *pal_mem_phys_to_virt(uint64_t pa);
 
-uint64_t pal_time_delay_ms(uint64_t time_ms);
+uint64_t pal_time_delay_ms(uint64_t time_us);
 uint64_t pal_get_platform_time_us(void);
 void     pal_mem_allocate_shared(uint32_t num_pe, uint32_t sizeofentry);
 void     pal_mem_free_shared(void);

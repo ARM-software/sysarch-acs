@@ -30,7 +30,6 @@ static uint64_t branch_to_test;
 static uint64_t branch_stack_pointer;
 uint32_t loop_var = LOOP_VAR;
 uint32_t instance = 0;
-uint32_t timeout;
 
 static
 void
@@ -69,7 +68,6 @@ payload()
 
   branch_to_test = (uint64_t)&&exception_taken_d;
   while (loop_var) {
-      timeout = TIMEOUT_SMALL;
       /* Get the address of device memory region */
       addr = val_memory_get_addr(MEM_TYPE_DEVICE, instance, &attr);
       if (!addr) {
@@ -83,8 +81,12 @@ payload()
       branch_stack_pointer = val_pe_save_exception_return_context();
       original_value = *((volatile addr_t*)addr);
       *((volatile addr_t*)addr) = original_value;
-      while (timeout--)
-          {};
+      /* Allow asynchronous error reporting to complete. */
+      if (val_time_delay_ms(val_time_get_timeout_ms())) {
+          val_print(ERROR, "\n       Delay failed");
+          val_set_status(index, RESULT_FAIL(1));
+          return;
+      }
 
 exception_taken_d:
       val_set_status(index, RESULT_PASS);
@@ -97,7 +99,6 @@ normal_mem_test:
   instance = 0;
   branch_to_test = (uint64_t)&&exception_taken_n;
   while (loop_var) {
-      timeout = TIMEOUT_SMALL;
       /* Get the address of normal memory region */
       addr = val_memory_get_addr((MEMORY_INFO_e)MEMORY_TYPE_NORMAL, instance, &attr);
       if (!addr) {
@@ -110,8 +111,12 @@ normal_mem_test:
       branch_stack_pointer = val_pe_save_exception_return_context();
       original_value = *((volatile addr_t*)addr);
       *((volatile addr_t*)addr) = original_value;
-      while (timeout--)
-          {};
+      /* Allow asynchronous error reporting to complete. */
+      if (val_time_delay_ms(val_time_get_timeout_ms())) {
+          val_print(ERROR, "\n       Delay failed");
+          val_set_status(index, RESULT_FAIL(1));
+          return;
+      }
 
 exception_taken_n:
       val_set_status(index, RESULT_PASS);

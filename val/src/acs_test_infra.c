@@ -923,6 +923,15 @@ val_time_delay_ms(uint64_t time_ms)
   return pal_time_delay_ms(time_ms);
 }
 
+/* Polling budgets are expressed in microseconds, independent of CPU speed. */
+uint32_t
+val_time_get_timeout_ms(void)
+{
+  uint32_t timeout_us = acs_get_execution_policy()->poll_timeout_us;
+
+  return timeout_us ? timeout_us : POLL_TIMEOUT_DEFAULT;
+}
+
 uint64_t
 val_get_platform_time_us(void)
 {

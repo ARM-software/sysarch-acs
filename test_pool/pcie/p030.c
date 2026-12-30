@@ -113,7 +113,6 @@ payload(void)
   bool skip_flag = acs_policy_get_pcie_skip_dp_nic_ms();
   uint64_t bar_base;
   uint32_t status;
-  uint32_t timeout;
 
   pcie_device_bdf_table *bdf_tbl_ptr;
 
@@ -211,8 +210,13 @@ payload(void)
        * even cause an sync/async exception.
        */
       bar_data = (*(volatile addr_t *)bar_base);
-      timeout = TIMEOUT_SMALL;
-      while (--timeout > 0);
+      /* Allow asynchronous error reporting to complete. */
+      if (val_time_delay_ms(val_time_get_timeout_ms())) {
+          val_print(ERROR, "\n       Delay failed");
+          val_pcie_enable_msa(bdf);
+          val_set_status(pe_index, RESULT_FAIL(3));
+          return;
+      }
 
 exception_return:
       /*

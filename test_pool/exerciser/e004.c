@@ -28,7 +28,7 @@
 #define TEST_RULE  "ITS_DEV_6"
 #define TEST_DESC  "Write to ITS GITS_TRANSLATER          "
 
-static uint32_t irq_pending;
+static volatile uint32_t irq_pending;
 static uint32_t lpi_int_id = 0x204C;
 static uint32_t instance;
 
@@ -143,9 +143,17 @@ payload (void)
     val_mmio_write(its_base + GITS_TRANSLATER, (lpi_int_id - ARM_LPI_MINID) + instance);
 
     /* PE busy polls to check the completion of interrupt service routine */
-    timeout = TIMEOUT_MEDIUM;
-    while ((--timeout > 0) && irq_pending)
-        {};
+    timeout = val_time_get_timeout_ms();
+    while ((timeout > 0) && irq_pending)
+    {
+        timeout--;
+        if (val_time_delay_ms(ONE_MICROSECOND)) {
+            val_print(ERROR, "\n       Polling delay failed");
+            val_gic_free_msi(e_bdf, device_id, its_id, lpi_int_id + instance, msi_index);
+            val_set_status(index, RESULT_FAIL(6));
+            return;
+        }
+    }
 
     /* Interrupt must not be generated */
     if (irq_pending == 0) {

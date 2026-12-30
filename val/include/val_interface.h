@@ -73,6 +73,9 @@
                                                           by default for timer tests (1s)*/
 #define PE_TIMEOUT_MULT_DEFAULT                 10        /* Shared multi-PE completion polling */
 
+/* Default polling budget in microseconds. */
+#define POLL_TIMEOUT_DEFAULT                    1000u     /* 1 ms */
+
 /* EL1 skip-trap param defines (-el1skiptrap) */
 #define EL1SKIPTRAP_PMSIDR   (1u << 0)
 #define EL1SKIPTRAP_CNTPCT   (1u << 1)
@@ -137,7 +140,8 @@ uint64_t val_smc_call(uint64_t fid, uint64_t service,
 void val_print_acs_test_status_summary(void);
 
 uint32_t execute_tests(void);
-uint64_t val_time_delay_ms(uint64_t time_ms);
+uint64_t val_time_delay_ms(uint64_t time_us);
+uint32_t val_time_get_timeout_ms(void);
 uint64_t val_get_platform_time_us(void);
 
 /* VAL PE APIs */

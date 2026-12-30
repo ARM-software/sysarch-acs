@@ -345,9 +345,14 @@ err_check:
 
           /* Wait for the link to go down before accessing the EP or releasing DPC. */
           val_time_delay_ms(10 * ONE_MILLISECOND);
-          timeout = TIMEOUT_LARGE;
+          timeout = val_time_get_timeout_ms();
           do
           {
+              if (val_time_delay_ms(ONE_MICROSECOND)) {
+                  val_print(ERROR, "\n       Polling delay failed");
+                  fail_cnt++;
+                  goto dpc_recover;
+              }
               status = val_pcie_data_link_layer_status(erp_bdf);
           } while ((status == PCIE_DLL_LINK_STATUS_ACTIVE) && --timeout);
 
@@ -407,9 +412,16 @@ err_check:
 
           if (msi_check == 1)
           {
-              timeout = TIMEOUT_LARGE;
-              while ((--timeout > 0) && irq_pending)
-              {};
+              timeout = val_time_get_timeout_ms();
+              while ((timeout > 0) && irq_pending)
+              {
+                  timeout--;
+                  if (val_time_delay_ms(ONE_MICROSECOND)) {
+                      val_print(ERROR, "\n       Polling delay failed");
+                      fail_cnt++;
+                      goto dpc_recover;
+                  }
+              }
 
               if (timeout == 0) {
                   val_print(ERROR, "\n       Interrupt trigger failed for bdf 0x%x", e_bdf);
@@ -423,9 +435,18 @@ dpc_recover:
           if ((reg_value >> DPC_RP_EXT_OFFSET) & DPC_RP_EXT_MASK)
           {
               /* Wait for RP Busy to clear while DPC Trigger Status is set. */
-              timeout = TIMEOUT_LARGE;
+              timeout = val_time_get_timeout_ms();
               do
               {
+                  if (val_time_delay_ms(ONE_MICROSECOND)) {
+                      val_print(ERROR, "\n       Polling delay failed");
+                      free_config_space();
+                      if (msi_check == 1)
+                          free_msi_interrupt(erp_bdf, device_id, its_id,
+                                             lpi_int_id + instance, msi_index);
+                      val_set_status(pe_index, RESULT_FAIL(3));
+                      return;
+                  }
                   val_pcie_read_cfg(erp_bdf, rp_dpc_cap_base + DPC_STATUS_OFFSET, &reg_value);
                   if (!(reg_value & DPC_STATUS_MASK) || !(reg_value & DPC_RP_BUSY_MASK))
                       break;

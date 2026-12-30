@@ -248,6 +248,8 @@
 #define PLATFORM_OVERRIDE_TIMEOUT              1000   /* time out for DUT */
 /* Timer test timeout (us); range 500us to 2 sec */
 #define PLATFORM_OVERRIDE_TIMER_TIMEOUT        10000
+/* Polling timeout (us). */
+#define PLATFORM_OVERRIDE_POLL_TIMEOUT         PLATFORM_BM_OVERRIDE_TIMEOUT_MEDIUM
 /* Multi-PE completion polling multiplier */
 #define PLATFORM_OVERRIDE_PE_TIMEOUT_MULT      10
 
