@@ -30,7 +30,16 @@
 #define TEST_RULE1 "SYS_RAS_3"
 #define TEST_DESC1 "Check Error when Poison unsupported   "
 
+/* ESR_ELx fields that identify a synchronous External abort on a data access */
+#define ESR_EC(esr)              (((esr) >> 26) & 0x3F)
+#define ESR_DFSC(esr)            ((esr) & 0x3F)
+#define ESR_EC_DABT_LOWER_EL     0x24
+#define ESR_EC_DABT_SAME_EL      0x25
+#define ESR_DFSC_SYNC_EXT_ABORT  0x10
+
 static uint32_t esr_pending = 1;
+static volatile uint32_t sea_allowed;
+static volatile uint32_t sea_received;
 static uint64_t int_id;
 static volatile uint32_t intr_clear_status;
 static volatile uint32_t intr_source_cleared;
@@ -74,24 +83,53 @@ static void *branch_to_test;
 static uint64_t branch_stack_pointer;
 
 static
+uint32_t
+is_sync_external_abort(uint64_t interrupt_type, void *context)
+{
+  uint64_t esr_value;
+
+  if (interrupt_type != EXCEPT_AARCH64_SYNCHRONOUS_EXCEPTIONS)
+    return 0;
+
+  esr_value = val_pe_get_esr(context);
+  return ((ESR_EC(esr_value) == ESR_EC_DABT_LOWER_EL) ||
+          (ESR_EC(esr_value) == ESR_EC_DABT_SAME_EL)) &&
+         (ESR_DFSC(esr_value) == ESR_DFSC_SYNC_EXT_ABORT);
+}
+
+static
 void
 esr(uint64_t interrupt_type, void *context)
 {
-  esr_pending = 0;
+  uint32_t expected_sea = sea_allowed && is_sync_external_abort(interrupt_type, context);
+
+  /* An abort on poison consumption is allowed once; anything else is unexpected */
+  if (expected_sea) {
+    sea_allowed = 0;
+    sea_received = 1;
+  } else
+    esr_pending = 0;
 
   if (interrupt_type == EXCEPT_AARCH64_SYNCHRONOUS_EXCEPTIONS) {
       /* Update the ELR to return to test specified address */
       val_pe_update_elr_and_sp(context, (uint64_t)branch_to_test, branch_stack_pointer);
   }
 
-  val_print(ERROR, "\n       Received exception of type: %d", interrupt_type);
+  if (expected_sea)
+    val_print(DEBUG, "\n       Received synchronous External abort");
+  else
+    val_print(ERROR, "\n       Received exception of type: %d", interrupt_type);
 }
 
 /*
  * This test checks if Poison is stored and forwarded in case
  * of error if platform supports Poison Storage and forwarding
- * supported by the implementation. This test expects Poison bits
- * in the status register to be set after error has occurred.
+ * supported by the implementation. The memory controller must
+ * record the deferred error. A PE that consumes the poison can
+ * take a precise synchronous External abort. SYS_RAS_2 does not
+ * require the PE to record the error, or to set PN if it does.
+ * If neither an abort nor a PE record shows that the poison
+ * reached the PE, the result is PARTIAL.
  */
 static
 void
@@ -99,11 +137,10 @@ payload_poison_supported()
 {
 
   uint32_t status;
-  uint32_t fail_cnt = 0, test_skip = 1, warn_cnt = 0;
+  uint32_t fail_cnt = 0, test_skip = 1, warn_cnt = 0, partial_cnt = 0;
   uint64_t num_node;
   uint64_t value;
   uint64_t num_mc_node;
-  uint64_t pe_status;
   uint32_t node_index;
   uint32_t poison_check;
   uint32_t index = val_pe_get_index_mpid(val_pe_get_mpid());
@@ -196,12 +233,17 @@ payload_poison_supported()
     branch_to_test = &&exception_return;
     branch_stack_pointer = val_pe_save_exception_return_context();
     esr_pending = 1;
+    sea_allowed = 0;
+    sea_received = 0;
     intr_err_in_params = err_in_params;
     intr_clear_status = ACS_STATUS_PASS;
     intr_source_cleared = 0;
 
     /* Install handler for interrupt */
     val_gic_install_isr(int_id, intr_handler);
+
+    /* Clear any earlier PE error so that it is not taken as evidence of forwarding */
+    val_ras_clear_error_status(pe_node_index);
 
     /* Setup an error in an implementation defined way */
     status = val_ras_setup_error(intr_err_in_params, &intr_err_out_params);
@@ -215,8 +257,11 @@ payload_poison_supported()
       break;
     }
 
-    /* Inject error in an implementation defined way */
+    /* Inject error in an implementation defined way. The PE can abort when it
+       consumes the poison. */
+    sea_allowed = 1;
     status = val_ras_inject_error(intr_err_in_params, &intr_err_out_params);
+    sea_allowed = 0;
     if (status == ACS_STATUS_PAL_NOT_IMPLEMENTED) {
       warn_cnt++;
       break;
@@ -227,6 +272,7 @@ payload_poison_supported()
     }
 
 exception_return:
+    sea_allowed = 0;
     if (!esr_pending) {
       val_print(ERROR, "\n       Unexpected exception for node %d", node_index);
       fail_cnt++;
@@ -243,34 +289,10 @@ exception_return:
       continue;
     }
 
-    /* Read Status Register for PE RAS Node */
-    status = val_ras_check_err_record(pe_node_index, err_in_params.ras_error_type);
-    if (status) {
-      val_print(ERROR, "\n       PE Err Status Check Failed, for node %d", node_index);
-      fail_cnt++;
-      (void)clear_test_error(node_index, pe_node_index);
-      continue;
-    }
-
-    /* Check that poison was propagated to the PE RAS node. */
-    pe_status = val_ras_reg_read(pe_node_index, RAS_ERR_STATUS, rec_index);
-    if (pe_status == INVALID_RAS_REG_VAL) {
-        val_print(ERROR,
-                  "\n       Couldn't read ERR<%d>STATUS register for ",
-                  rec_index);
-        val_print(ERROR,
-                  "RAS node index: 0x%lx",
-                  pe_node_index);
-        fail_cnt++;
-        (void)clear_test_error(node_index, pe_node_index);
-        continue;
-    }
-
-    if (!(pe_status & ERR_STATUS_PN_MASK)) {
-      val_print(DEBUG, "\n       Poison Frwding Fail, for node %d", pe_node_index);
-      fail_cnt++;
-      (void)clear_test_error(node_index, pe_node_index);
-      continue;
+    /* The PE error record is optional evidence that the poison reached the PE */
+    if (!sea_received && val_ras_check_err_record(pe_node_index, err_in_params.ras_error_type)) {
+      val_print(WARN, "\n       Poison forwarding not observed, for node %d", node_index);
+      partial_cnt++;
     }
 
     status = clear_test_error(node_index, pe_node_index);
@@ -291,6 +313,8 @@ exception_return:
     val_set_status(index, RESULT_WARNING(01));
   else if (test_skip)
     val_set_status(index, RESULT_SKIP(03));
+  else if (partial_cnt)
+    val_set_status(index, RESULT_PARTIAL_COVERED);
   else
     val_set_status(index, RESULT_PASS);
 
@@ -412,6 +436,8 @@ payload_poison_unsupported()
     val_gic_install_isr(int_id, intr_handler);
 
     esr_pending = 1;
+    sea_allowed = 0;
+    sea_received = 0;
 
     /* Setup an error in an implementation defined way */
     status = val_ras_setup_error(intr_err_in_params, &intr_err_out_params);
