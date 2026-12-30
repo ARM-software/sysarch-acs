@@ -54,6 +54,10 @@ VOID pal_warn_not_implemented(const CHAR8 *api_name);
 #define BAR_MDT_MASK    0x3
 #define BAR_MT_MASK     0x1
 #define BAR_BASE_MASK   0xfffffff
+#ifndef BAR_MASK
+#define BAR_MASK        0xFFFFFFF0
+#endif
+#define BAR_IO_MASK     0xFFFFFFFC
 
 /* BAR register shifts */
 #define BAR_MIT_SHIFT   0

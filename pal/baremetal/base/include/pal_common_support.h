@@ -125,6 +125,7 @@ void pal_warn_not_implemented(const char *api_name);
 
 #define BAR_MASK        0xFFFFFFF0
 #define BAR64_MASK      0xFFFFFFFFFFFFFFF0
+#define BAR_IO_MASK     0xFFFFFFFC
 
 /* Class Code Masks */
 #define CC_SUB_MASK     0xFF   /* Sub Class */

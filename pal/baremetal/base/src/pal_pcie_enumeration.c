@@ -797,37 +797,50 @@ pal_increment_bus_dev(uint32_t StartBdf)
 uint64_t
 pal_pcie_get_base(uint32_t bdf, uint32_t bar_index)
 {
-  uint32_t   Seg, Bus, Dev, Func;
-  uint32_t   offset;
-  uint32_t   bar_reg_lower_value;
-  uint32_t   bar_reg_upper_value;
-  uint64_t   bar_value, bar_upper_bits;
+  uint32_t Seg, Bus, Dev, Func;
+  uint32_t offset;
+  uint32_t bar_reg_lower_value = 0U;
+  uint32_t bar_reg_upper_value = 0U;
+  uint32_t header_value = 0U;
+  uint32_t mdt;
+  uint32_t max_bars;
+  uint64_t bar_value;
 
   Seg  = PCIE_EXTRACT_BDF_SEG(bdf);
   Bus  = PCIE_EXTRACT_BDF_BUS(bdf);
   Dev  = PCIE_EXTRACT_BDF_DEV(bdf);
   Func = PCIE_EXTRACT_BDF_FUNC(bdf);
 
-  offset = BAR0_OFFSET + (4*bar_index);
-
-
+  offset = BAR0_OFFSET + (4U * bar_index);
   pal_pci_cfg_read(Seg, Bus, Dev, Func, offset, &bar_reg_lower_value);
 
-  bar_value = bar_reg_lower_value & BAR_MASK;
-
-  if (BAR_REG(bar_reg_lower_value) == BAR_64_BIT)
-  {
-     pal_pci_cfg_read(Seg, Bus, Dev, Func, offset + 4, &bar_reg_upper_value);
-     bar_upper_bits = bar_reg_upper_value;
-     bar_value = bar_value | (bar_upper_bits << 32 );
+  /* Differentiate I/O vs MMIO first so I/O bit 2 is never read as 64-bit MMIO. */
+  if (((bar_reg_lower_value >> BAR_MIT_SHIFT) & BAR_MIT_MASK) == IO) {
+    bar_value = (uint64_t)(bar_reg_lower_value & BAR_IO_MASK);
+  } else {
+    mdt = (bar_reg_lower_value >> BAR_MDT_SHIFT) & BAR_MDT_MASK;
+    if (mdt == BITS_32) {
+      bar_value = (uint64_t)(bar_reg_lower_value & BAR_MASK);
+    } else if (mdt == BITS_64) {
+      pal_pci_cfg_read(Seg, Bus, Dev, Func, HEADER_OFFSET, &header_value);
+      max_bars = (PCIE_HEADER_TYPE(header_value) == TYPE0_HEADER) ? TYPE0_MAX_BARS : TYPE1_MAX_BARS;
+      if ((bar_index + 1U) < max_bars) {
+        pal_pci_cfg_read(Seg, Bus, Dev, Func, offset + 4U, &bar_reg_upper_value);
+        bar_value = ((uint64_t)bar_reg_upper_value << 32) |
+                    (uint64_t)(bar_reg_lower_value & BAR_MASK);
+      } else {
+        bar_value = 0ULL;
+      }
+    } else {
+      bar_value = 0ULL;
+    }
   }
 
   pal_print_msg(ACS_PRINT_INFO,
                 "\n       value read from BAR 0x%llx",
-                bar_value);
+                (unsigned long long)bar_value);
 
   return bar_value;
-
 }
 
 /**
